@@ -1,0 +1,92 @@
+# Life City Pulse — 우리 동네 생활 관측소 | API 명세서
+
+**LS-PL-007 · v1.0 · 2026-12-21 · Story Lab**
+
+공공데이터 · 지역경제 · 데이터 저널리즘
+
+지역별 기후·교통·생활·물가 등 주요 생활 지표의 변화를 자동으로 분석하고 뉴스로 전달하는 서비스입니다. 첫 시연은 전국 17개 시·도의 문화시설 공급량을 비교하는 Culture Gap입니다.
+
+API 런타임 버전은 `0.1.0`이며 기본 주소는 `http://127.0.0.1:8000`이다. `/docs`에서 Swagger UI를, `/openapi.json`에서 실행 중인 계약을 확인한다. 저장소의 [OpenAPI JSON](openapi.json)은 [FastAPI 앱](../backend/life_story/api.py)에서 생성한 스냅샷이다.
+
+## 1. 요청 공통 규칙
+
+- 현재 데이터는 `LS_DATASET_VERSION` 환경변수로 선택한다. 기본값 `721f0d724030`은 2022~2026년 시연 데이터다.
+- 표의 조회 API는 브라우저 로그인 없이 호출할 수 있는 읽기 경로다. 쓰기는 [로컬 CLI](../backend/life_story/editor.py)에서 전용 MySQL 계정으로 실행한다.
+- 성공 본문은 CSV를 제외하고 JSON이다. 지역·시설 코드는 선행 0을 보존하는 문자열이다. 날짜는 `YYYY-MM-DD`, 기사 `published_at`은 UTC에 기록된 타임스탬프를 오프셋 표기 없이 반환한다.
+
+### 표 1. 공개 조회 목록
+
+| P3 설계 ID | GET 경로 | 성공 응답 | 주된 오류 |
+| --- | --- | --- | --- |
+| P08 | `/api/health` | `200` `{status: 'ready'}`. DB 접속과 데이터 버전 등록을 확인한다. | `503` |
+| P01 | `/api/releases/current` | `200` `dataset`, `articles[]`의 `slug`·`title`, `stage='data-preview'`. 공개 기사 0건이면 빈 배열이다. | `503` |
+| P02 | `/api/filters` | `200` `dataset`, `regions[]`, `categories[]`. 각 선택 항목은 `code`, `name`이며 코드 순으로 반환한다. | `503` |
+| P03 | `/api/metrics` | `200` `version`, `metric`, `rows[]`. 유효한 코드 조합에 해당 행이 없으면 빈 배열이다. | `422`, `503` |
+| P04 | `/api/evidence/{evidence_id}` | `200` `row`, `version`, `sources[]`, `locations[]`, `formula`. 근거는 현재 버전에서 조회한다. | `404`, `503` |
+| P05 | `/api/exports/metrics.csv` | `200` `text/csv` UTF-8 BOM. 데이터가 0행이면 헤더만 반환한다. | `422`, `503` |
+| P06 | `/api/stories/{slug}` | `200` `id`, `slug`, `title`, `dataset_version`, `blocks[]`, `published_at`. 현재 공개된 기사만 조회한다. | `404`, `503` |
+
+`dataset`은 `version`, `first_year`, `last_year`, `title`을 포함한다. `503`은 연결 오류와 선택된 데이터셋을 조회할 수 없는 상태에 사용한다. 근거와 기사 조회는 현재 버전에서 일치하는 행이 없으면 `404`다.
+
+### 표 2. 지표·CSV 공통 쿼리
+
+| 키 | 형식 | 기본값과 적용 |
+| --- | --- | --- |
+| `start_year` | 정수 | 선택. 현재 데이터셋의 첫해. |
+| `end_year` | 정수 | 선택. 현재 데이터셋의 마지막 해. |
+| `region` | 두 자리 숫자 문자열 | 생략 시 지역 전체. `11`은 서울, `50`은 제주다. |
+| `category` | 두 자리 숫자 문자열 | 생략 시 유형 전체. `00`은 전체 시설, `02`는 박물관이다. |
+| `metric` | `rate` 또는 `count` | 기본 `rate`. 어떤 값을 선택해도 행에는 두 수치가 모두 들어간다. JSON의 `metric`과 CSV의 `X-Selected-Metric`에 선택을 기록한다. |
+
+시작·종료 연도는 현재 데이터셋 범위 안에 있고 시작 연도가 종료 연도보다 늦을 수 없다. `rows`와 CSV는 `year`, `region_code`, `category_code` 순으로 정렬된다. 유형 `00`은 다른 세부 유형을 합산한 값이다. 다른 유형과 `00`을 함께 더하면 중복 합산된다.
+
+## 2. 지표·근거·CSV 응답 상세
+
+### 표 3. `rows[]` 필드
+
+| 필드 | 타입 | 의미 |
+| --- | --- | --- |
+| `evidence_id` | 문자열 | 연도·지역·유형의 근거 식별자 |
+| `year`, `facility_count`, `population` | 정수 | 총람 연도, 시설 수(곳), 주민등록 인구(명) |
+| `region_code`, `region`, `category_code`, `category` | 문자열 | 시·도와 시설 유형의 코드 및 표시명 |
+| `rate` | JSON 숫자 | 시설 수 ÷ 인구 × 100,000. DB는 소수 8자리로 계산하며 앱 표시는 소수 둘째 자리까지다. |
+| `facility_date`, `population_date` | 날짜 문자열 | 시설 수와 주민등록 인구의 각 기준일 |
+
+- 근거 응답의 `row`에는 집계 행과 `population_row`가 포함된다. `locations[]`는 `{sheet, rows}` 형식이고 `rows`의 각 원소는 `[시작 행, 종료 행]`이다. `sources[]`에는 `filename`, `publisher`, `source_url`, `sha256`, `collected_at`이 들어간다.
+- 기사 `blocks[]`는 `{evidence_id, text}` 형식이다. 새로운 초안이나 승인 대기본은 조회되지 않는다. 기사 수치는 연결된 근거 ID로 검산한다.
+- CSV 다운로드 이름은 `culture-gap.csv`다. 응답 헤더는 `Content-Disposition`, `X-Dataset-Version`, `X-Selected-Metric`을 제공한다.
+
+```text
+dataset_version,evidence_id,year,region_code,region,category_code,category,facility_count,population,rate,facility_date,population_date
+```
+
+## 3. 실행 예시와 오류 확인
+
+```powershell
+$api = 'http://127.0.0.1:8000/api'
+Invoke-RestMethod "$api/health"
+$query = 'start_year=2024&end_year=2025&region=11&category=02&metric=count'
+(Invoke-RestMethod "$api/metrics?$query").rows
+Invoke-WebRequest "$api/exports/metrics.csv?$query" -OutFile 'culture-gap.csv'
+(Invoke-RestMethod "$api/evidence/CUL-2026-50-00").row
+```
+
+정상 검수 기준은 서울 박물관 JSON·CSV에 같은 2행, 제주 전체 시설 근거에 시설 135곳과 주민등록 인구 664,792명이다. 제주 비교 지표는 화면에서 20.31곳으로 표시된다. 공급량으로 실제 문화 접근성을 판단하려면 이동시간·운영시간·이용료 등 추가 자료가 필요하다.
+
+| 상황 | 응답 확인 |
+| --- | --- |
+| `start_year=2026&end_year=2024` | `422`. `detail`에 기간 안내 문자열이 포함된다. |
+| `metric=other` 또는 `region=서울` | `422`. `detail[]`에 FastAPI가 입력 위치 `loc`, 설명 `msg`, 분류 `type`을 제공한다. |
+| 존재하지 않는 근거 또는 미발행 기사 | `404`. `detail`에 조회 실패 안내 문자열이 포함된다. |
+| DB 접속 또는 데이터 초기 적재 문제 | `503`. `detail`에 연결·적재 안내 문자열이 포함된다. |
+
+## 4. P3 계약과의 차이 및 운영 전 확인
+
+| 기존 계획 | 현행 검증 범위 |
+| --- | --- |
+| P01~P06의 승인 스냅샷 `release_id` 매개변수 | `LS_DATASET_VERSION` 기반 조회이며 `release_id`는 받지 않는다. P01은 검토 데이터와 발행 기사 목록을 반환한다. |
+| P07 승인 자산 `GET /assets/{asset_id}` | 확장 범위. 영상·PDF·자막을 발행 스냅샷으로 묶는 조회 API가 필요하다. |
+| E01·E02 AI 실행 및 상태 | 확장 범위. OpenAI·RAG·Agent와 사용량 계측은 현재 API 바깥이다. |
+| E03·E04·E05 뉴스룸 초안·승인·발행 | 로컬 `draft`, `approve`, `publish` 명령으로 시연한다. 운영용 인증·보류 판정·승인 해시·멱등키가 포함된 HTTP 계약은 후속 작업이다. |
+
+라우트나 모델을 변경하면 `workspace` 폴더에서 `python scripts/export_openapi.py`로 스냅샷을 갱신한다. `python scripts/export_openapi.py --check`는 저장한 명세를 현재 앱에서 생성한 결과와 대조한다.

@@ -1,0 +1,216 @@
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createRoot } from 'react-dom/client'
+import { ArrowDown, ArrowRight, CircleHelp, Download, ExternalLink, Layers3, MapPin, X } from 'lucide-react'
+import { Chart, chartNames, type ChartKind } from './charts'
+import { get, number, type Article, type Evidence, type Filters, type Metric, type Releases, type Row } from './data'
+import './styles.css'
+
+const emptyRows: Row[] = []
+const chartKeys = Object.keys(chartNames) as ChartKind[]
+
+function useApi<T>(path: string | null) {
+  const [state, setState] = useState<{ path: string; data?: T; error?: string }>()
+  useEffect(() => {
+    if (!path) return
+    const request = new AbortController()
+    get<T>(path, request.signal).then(data => setState({ path, data })).catch(error => {
+      if (!request.signal.aborted) setState({ path, error: String(error.message) })
+    })
+    return () => request.abort()
+  }, [path])
+  const result = state?.path === path ? state : undefined
+  return { data: result?.data, error: result?.error, pending: path !== null && !result }
+}
+
+const services = [
+  ['Culture Gap', '문화 격차'], ['Culture Planner', '문화생활'], ['Local Story Lab', '지역 이야기'],
+  ['Life Price', '생활물가'], ['Policy Lens', '생활정책'], ['Fact Lens', '근거 검증'],
+  ['Life Flow', '도시 이동'], ['Book Pulse', '독서문화'], ['City Pulse', '지역 변화'],
+]
+
+function App() {
+  const filters = useApi<Filters>('/filters')
+  const releases = useApi<Releases>('/releases/current')
+  const [evidence, setEvidence] = useState<string | null>(null)
+  const [story, setStory] = useState<string | null>(null)
+  const [retry, setRetry] = useState(0)
+
+  return <>
+    <header className="topbar">
+      <a className="wordmark" href="#top"><Layers3 aria-hidden="true" /><span>Life City Pulse<small>우리 동네 생활 관측소</small></span></a>
+      <nav aria-label="주 메뉴"><a href="#explore">데이터랩</a><a href="#method">분석 방법</a><a href="#platform">플랫폼</a></nav>
+      <span className="team">STORY LAB</span>
+    </header>
+    <main id="top">
+      <section className="hero" aria-labelledby="hero-title">
+        <div className="hero-content">
+          <p className="eyebrow"><MapPin size={15} aria-hidden="true" /> Culture Gap / 생활문화 데이터</p>
+          <h1 id="hero-title">우리 지역에는<br />문화시설이 얼마나<br /><em>있을까?</em></h1>
+          <p className="intro">전국 17개 시·도의 문화시설을 같은 인구 기준으로 비교해 보세요. 수치의 계산 방법과 공식 출처도 함께 확인할 수 있습니다.</p>
+          <a className="primary" href="#explore">우리 지역 비교 <ArrowDown size={17} aria-hidden="true" /></a>
+        </div>
+        <figure className="hero-image">
+          <img src="/culture-library.jpg" alt="은행나무 옆에 자리한 지역 공공도서관 예시" />
+          <figcaption>AI 생성 이미지 · 시설 예시</figcaption>
+        </figure>
+      </section>
+      <section className="facts" aria-label="자료 범위">
+        <div><strong>17개</strong><span>전국 시·도</span></div>
+        <div><strong>2022–2026</strong><span>시설 기준연도</span></div>
+        <div><strong>7종</strong><span>문화기반시설 유형</span></div>
+      </section>
+      <section className="section" id="explore">
+        <div className="section-title"><p className="eyebrow">Culture Gap</p><h2>지역별 문화시설 비교</h2>
+          <p>기간, 시·도, 시설 유형을 선택해 비교하세요. 데이터는 검토용이며 정식 기사 발행은 편집 승인 후 진행합니다.</p>
+        </div>
+        {filters.error && <p className="message" role="alert">{filters.error} API와 MySQL을 확인한 뒤 페이지를 새로고침하세요.</p>}
+        {filters.pending && <p role="status">분석 자료를 불러오는 중입니다.</p>}
+        {filters.data && <Explore key={retry} settings={filters.data} onEvidence={setEvidence} reset={() => setRetry(value => value + 1)} />}
+      </section>
+      <section className="section method" id="method">
+        <div className="section-title"><p className="eyebrow">방법과 출처</p><h2>수치는 어떻게 계산했을까?</h2></div>
+        <div className="method-grid">
+          <article><h3>같은 기준으로 비교</h3><p>각 연도 1월 1일 문화시설을 직전 12월 말 주민등록 인구와 연결했습니다. 주민등록 인구에는 외국인이 포함되지 않습니다.</p><p className="formula">문화시설 수 ÷ 주민등록 인구 × 100,000</p></article>
+          <article><h3>해석의 범위</h3><p>이 지표는 인구 대비 시설 공급량입니다. 교통·운영시간·비용·이용 경험을 알아보려면 별도 자료와 취재가 필요합니다.</p>
+            <ul className="source-links">
+              <li><a href="https://www.mcst.go.kr/site/s_policy/dept/deptView.jsp?pSeq=2208">문화체육관광부 문화기반시설 총람 <ExternalLink size={13} aria-hidden="true" /></a></li>
+              <li><a href="https://jumin.mois.go.kr/">행정안전부 주민등록 인구통계 <ExternalLink size={13} aria-hidden="true" /></a></li>
+            </ul></article>
+        </div>
+        {!!releases.data?.articles.length && <div className="published"><h3>발행 기사</h3>
+          {releases.data.articles.map(article => <button className="link-button" type="button" key={article.slug} onClick={() => setStory(article.slug)}>{article.title} <ArrowRight size={15} /></button>)}</div>}
+      </section>
+      <section className="section" id="platform">
+        <div className="section-title">
+          <p className="eyebrow">공공데이터 · 지역경제 · 데이터 저널리즘</p>
+          <h2>우리 동네 생활 관측소</h2>
+          <p>지역별 기후·교통·생활·물가 등 주요 생활 지표의 변화를 자동으로 분석해 뉴스로 전달하는 것을 목표로 합니다. 첫 시연은 전국 17개 시·도의 문화시설 공급량을 비교하는 Culture Gap입니다.</p>
+        </div>
+        <div className="service-grid">{services.map(([name, description], index) =>
+          <article className={index === 0 ? 'service live' : 'service'} key={name}>
+            <div><h3>{name}</h3><p>{description}</p></div>
+            {index === 0 ? <a href="#explore">시연 열기 <ArrowRight size={14} /></a> :
+              <small>{index >= 6 ? '신규 제안' : '서비스 후보'}</small>}
+          </article>)}
+        </div>
+      </section>
+    </main>
+    <footer><span>Life City Pulse / Story Lab</span><span>공공데이터 · 지역경제 · 데이터 저널리즘</span></footer>
+    {story && <ArticleDialog slug={story} close={() => setStory(null)} onEvidence={setEvidence} />}
+    {evidence && <EvidenceDialog id={evidence} close={() => setEvidence(null)} />}
+  </>
+}
+
+function Explore({ settings, onEvidence, reset }: {
+  settings: Filters; onEvidence: (id: string) => void; reset: () => void
+}) {
+  const { dataset, regions, categories } = settings
+  const [start, setStart] = useState(dataset.last_year)
+  const [end, setEnd] = useState(dataset.last_year)
+  const [region, setRegion] = useState('')
+  const [category, setCategory] = useState('00')
+  const [metric, setMetric] = useState<Metric>('rate')
+  const [kind, setKind] = useState<ChartKind>('bar')
+  const [page, setPage] = useState(0)
+
+  const years = Array.from({ length: dataset.last_year - dataset.first_year + 1 }, (_, i) => i + dataset.first_year)
+  const params = new URLSearchParams({ start_year: String(start), end_year: String(end), metric })
+  if (region) params.set('region', region)
+  if (kind !== 'stack') params.set('category', category)
+  const { data, error, pending } = useApi<{ rows: Row[]; version: string }>('/metrics?' + params.toString())
+  const rows = data?.rows ?? emptyRows
+  const pageSize = 12
+  const latest = rows.filter(row => row.year === end && row.category_code === (kind === 'stack' ? '00' : category))
+  const population = latest.reduce((sum, row) => sum + row.population, 0)
+  const total = latest.reduce((sum, row) => sum + row.facility_count, 0)
+  const label = regions.find(item => item.code === region)?.name ?? '전국'
+  const period = start === end ? String(end) : start + '–' + end
+  const unit = metric === 'rate' ? '인구 10만 명당 시설 수' : '시설 수'
+  const singleYearKind = kind === 'bar' || kind === 'stack' || kind === 'hist' || kind === 'scatter'
+
+  return <>
+    <div className="filters" aria-label="비교 조건">
+      <label>시작 연도 <select value={start} onChange={e => { const y = Number(e.target.value); setStart(y); setEnd(Math.max(y, end)); setPage(0) }}>{years.map(y => <option key={y}>{y}</option>)}</select></label>
+      <label>종료 연도 <select value={end} onChange={e => { const y = Number(e.target.value); setEnd(y); setStart(Math.min(y, start)); setPage(0) }}>{years.map(y => <option key={y}>{y}</option>)}</select></label>
+      <label>시·도 <select value={region} onChange={e => { setRegion(e.target.value); setPage(0) }}><option value="">전국</option>{regions.map(r => <option key={r.code} value={r.code}>{r.name}</option>)}</select></label>
+      <label>시설 유형 <select value={kind === 'stack' ? '00' : category} disabled={kind === 'stack'} onChange={e => { setCategory(e.target.value); setPage(0) }}>{categories.map(c => <option key={c.code} value={c.code}>{c.name}</option>)}</select></label>
+      <label>지표 <select value={metric} onChange={e => { setMetric(e.target.value as Metric); setPage(0) }}><option value="rate">인구 10만 명당</option><option value="count">시설 수</option></select></label>
+      <button type="button" className="ghost" onClick={reset}>초기화</button>
+    </div>
+    <div className="chart-card">
+      <div className="chart-top"><div><h3>{label} {unit}</h3><p>{singleYearKind ? end : period}년 {kind === 'stack' ? '· 유형 7종 구성' : ''} · 단위 곳</p></div>
+        {data && <a className="outline" href={'/api/exports/metrics.csv?' + params.toString()}><Download size={16} aria-hidden="true" /> CSV</a>}</div>
+      <div className="chart-controls" role="group" aria-label="차트 종류">
+        {chartKeys.map(key => <button type="button" key={key} aria-pressed={kind === key} onClick={() => {
+          setKind(key); setPage(0)
+          if (key === 'change' && start === end) setStart(end === dataset.first_year ? end : end - 1)
+          if (key === 'change' && start === end && end === dataset.first_year) setEnd(end + 1)
+        }}>{chartNames[key]}</button>)}
+      </div>
+      {pending ? <p className="chart-empty" role="status">선택 조건을 불러오는 중입니다.</p> :
+        error ? <p className="message" role="alert">{error}</p> :
+          <Chart rows={rows} metric={metric} kind={kind} />}
+      <div className="chart-note"><CircleHelp size={16} aria-hidden="true" />
+        {data && population > 0 ? <span>{end}년 {label} 합산 {number(total)}곳 · 10만 명당 {number(total * 100000 / population, 2)}곳</span> :
+          <span>출처는 아래 표에서 각 수치의 근거를 확인할 수 있습니다.</span>}
+      </div>
+    </div>
+    {!!rows.length && <div className="table-card">
+      <div className="table-heading"><h3>데이터와 출처</h3><span>{rows.length}개 관측 · 버전 {data?.version}</span></div>
+      <div className="table-scroll" tabIndex={0} role="region" aria-label="문화시설 데이터 표">
+        <table><thead><tr><th scope="col">연도</th><th scope="col">시·도</th><th scope="col">유형</th><th scope="col">시설 수</th><th scope="col">인구 10만 명당</th><th scope="col">출처</th></tr></thead>
+          <tbody>{rows.slice(page * pageSize, (page + 1) * pageSize).map(row => <tr key={row.evidence_id}>
+            <td>{row.year}</td><td>{row.region}</td><td>{row.category}</td><td>{number(row.facility_count)}</td><td>{number(row.rate, 2)}</td>
+            <td><button className="link-button" type="button" onClick={() => onEvidence(row.evidence_id)} aria-label={row.year+'년 '+row.region+' '+row.category+' 근거 보기'}>근거 보기</button></td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+      {rows.length > pageSize && <div className="pagination"><button type="button" className="ghost" disabled={!page} onClick={() => setPage(page - 1)}>이전</button>
+        <span>{page + 1} / {Math.ceil(rows.length / pageSize)}</span><button type="button" className="ghost" disabled={(page + 1) * pageSize >= rows.length} onClick={() => setPage(page + 1)}>다음</button></div>}
+    </div>}
+  </>
+}
+
+function Drawer({ title, children, close }: { title: string; children: ReactNode; close: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const dialog = ref.current
+    dialog?.showModal()
+    return () => dialog?.close()
+  }, [])
+  return <dialog ref={ref} aria-label={title} onCancel={event => { event.preventDefault(); close() }}>
+    <div className="dialog-head"><h2>{title}</h2><button type="button" onClick={close} aria-label="닫기"><X size={22} /></button></div>
+    {children}
+  </dialog>
+}
+
+function EvidenceDialog({ id, close }: { id: string; close: () => void }) {
+  const result = useApi<Evidence>('/evidence/' + encodeURIComponent(id))
+  const data = result.data
+  return <Drawer title="수치의 출처와 근거" close={close}>
+    {result.pending && <p role="status">근거를 불러오는 중입니다.</p>}
+    {result.error && <p role="alert">{result.error}</p>}
+    {data && <>
+      <p className="eyebrow">{data.row.year}년 · {data.row.region} · {data.row.category}</p>
+      <p className="formula">{number(data.row.facility_count)} ÷ {number(data.row.population)} × 100,000 = {number(data.row.rate, 2)}곳</p>
+      <p>시설 기준일 {data.row.facility_date} / 인구 기준일 {data.row.population_date}</p>
+      <dl className="source-detail">{data.sources.map(source => <Fragment key={source.filename}>
+        <dt>{source.publisher}</dt><dd><a href={source.source_url}>{source.filename}</a></dd></Fragment>)}</dl>
+      <details><summary>원자료 위치</summary><p>인구 CSV {data.row.population_row}행</p>
+        {data.locations.map(location => <p key={location.sheet}>{location.sheet} 시트 / {location.rows.map(([a, b]) => a === b ? a : a + '–' + b).join(', ')}</p>)}
+      </details>
+      <p className="quiet">근거 ID {id} · 자료 버전 {data.version}</p>
+    </>}
+  </Drawer>
+}
+
+function ArticleDialog({ slug, close, onEvidence }: { slug: string; close: () => void; onEvidence: (id: string) => void }) {
+  const result = useApi<Article>('/stories/' + encodeURIComponent(slug))
+  return <Drawer title={result.data?.title ?? '발행 기사'} close={close}>
+    {result.pending && <p role="status">기사를 불러오는 중입니다.</p>}
+    {result.error && <p role="alert">{result.error}</p>}
+    {result.data?.blocks.map((block, index) => <p key={index}>{block.text} <button className="link-button" type="button" onClick={() => onEvidence(block.evidence_id)}>근거 보기</button></p>)}
+  </Drawer>
+}
+
+createRoot(document.getElementById('root')!).render(<App />)

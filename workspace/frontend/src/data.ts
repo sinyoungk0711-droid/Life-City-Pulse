@@ -1,0 +1,44 @@
+export type Option = { code: string; name: string }
+export type Dataset = { version: string; first_year: number; last_year: number; title: string }
+export type Filters = { dataset: Dataset; regions: Option[]; categories: Option[] }
+export type Metric = 'rate' | 'count'
+
+export type Row = {
+  evidence_id: string
+  year: number
+  region_code: string
+  region: string
+  category_code: string
+  category: string
+  facility_count: number
+  population: number
+  rate: number
+  facility_date: string
+  population_date: string
+}
+
+export type Evidence = {
+  row: Row & { population_row: number }
+  version: string
+  formula: string
+  locations: Array<{ sheet: string; rows: [number, number][] }>
+  sources: Array<{ filename: string; publisher: string; source_url: string; sha256: string }>
+}
+export type Releases = { articles: Array<{ slug: string; title: string }> }
+export type Article = {
+  title: string
+  blocks: Array<{ text: string; evidence_id: string }>
+}
+
+export const number = (value: number, digits = 0) =>
+  new Intl.NumberFormat('ko-KR', { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value)
+export const amount = (row: Row, metric: Metric) => metric === 'rate' ? row.rate : row.facility_count
+
+export async function get<T>(url: string, signal: AbortSignal): Promise<T> {
+  const response = await fetch('/api' + url, { signal })
+  if (!response.ok) {
+    const content = await response.json().catch(() => ({}))
+    throw new Error(typeof content.detail === 'string' ? content.detail : '데이터를 불러오지 못했습니다.')
+  }
+  return await response.json() as T
+}

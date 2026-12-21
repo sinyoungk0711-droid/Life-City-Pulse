@@ -1,0 +1,132 @@
+# Life City Pulse — 우리 동네 생활 관측소
+
+**공공데이터 · 지역경제 · 데이터 저널리즘**
+
+지역별 기후·교통·생활·물가 등 주요 생활 지표의 변화를 자동으로 분석하고 뉴스로 전달하는 서비스입니다. 첫 시연은 전국 17개 시·도의 문화시설 공급량을 비교하는 Culture Gap입니다.
+
+## Culture Gap 실행 가이드
+
+Story Lab의 생활데이터 저널리즘 플랫폼. 첫 시연 **Culture Gap**은 전국 17개 시·도의 문화기반시설 공급량을 2022~2026년 기준으로 비교한다.
+
+## 현재 실행 범위
+
+- React·Vite·TypeScript의 반응형 데이터랩에서 시·도, 기간, 시설 유형, 지표를 바꾼다. 차트는 지역 비교, 시계열, 유형 구성, 히스토그램, 박스플롯, 산점도, 히트맵, 두 시점 덤벨를 지원한다.
+- FastAPI가 MySQL의 집계, 출처·근거, 필터 결과 CSV와 발행 기사를 제공한다. 초기 SQL에는 공식 원자료를 가공한 검토 데이터가 들어 있다.
+- 로컬 편집 CLI가 실제 근거 ID로 규칙 기반 초안을 만들고, 별도 검수자 승인과 최신 버전 검사를 거쳐 앱에서 조회할 수 있도록 발행한다. 공개 기사는 기본 적재에 포함되지 않는다.
+- 나머지 8개 서비스는 화면에 기획 후보로 표시한다. OpenAI·RAG·Multi-Agent 실연동, 로그인·서버 RBAC, 영상·뉴스레터 자동 생성, GA4는 후속 범위다.
+
+## 플랫폼 구성도와 코드 대응
+
+| 구성도 층 | 이번 구현 | 확장 연결점 |
+| --- | --- | --- |
+| 서비스 | Culture Gap 데이터랩, 적용 범위와 후보 8개 | Culture Planner, Local Story Lab, Life Price, Policy Lens, Fact Lens, Life Flow, Book Pulse, City Pulse |
+| Data Intelligence | 기관별 원본 식별, 버전·해시, 지역·연도·유형·인구, MySQL 분석 뷰 | 신규 지표별 원장·관측·정제 파이프라인 |
+| AI Multi-Agent | 정형 근거 ID와 규칙 기반 기사 문장 생성, 검수·승인 게이트 | 확정된 fact_id를 LLM·RAG의 입력으로 제공, 출력과 원자료를 교차 검증 |
+| Content Innovation | 근거를 연결한 버전별 기사 초안 및 로컬 발행 | 같은 승인 버전에서 카드뉴스·영상·뉴스레터 제작 |
+| Business Intelligence | 공개 수치 CSV를 Excel·BI 분석에 연결 | 동의 기반 분석 이벤트와 GA4·Looker Studio |
+
+~~~mermaid
+flowchart LR
+    S["공식 출처"] --> D["MySQL 원장·지표"]
+    D --> A["FastAPI 집계·근거"]
+    A --> W["React 데이터랩"]
+    D --> E["편집 CLI 승인·발행"]
+    E --> A
+~~~
+
+- 구성 기준은 Life Story 기획·설계 발표자료 2페이지다.
+- P3 상세 설계의 필터·집계·근거·CSV·기사 조회 설계를 유지하고 동일 출처에서 제공하기 위해 경로에 /api를 붙였다. 기사 변경 작업은 브라우저에 쓰기 API를 노출하는 대신 신뢰된 로컬 편집 CLI로 연결했다. 기존 GitHub 소스와의 병합 전에는 경로·테이블 이름 충돌을 확인한다.
+
+## 실행 위치와 설치
+
+Windows 11의 **이 저장소 workspace 폴더**에서 PowerShell을 연다. 검증 환경은 Python 3.12.10, Node.js 24, MySQL 8.0.46이다. Python 3.10.10의 실제 환경 검증은 대기다.
+
+~~~powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r .\backend\requirements.txt
+Push-Location .\frontend
+npm.cmd ci
+Pop-Location
+~~~
+
+### 1. MySQL 스키마와 데이터 적재
+
+MySQL 서버가 실행 중이어야 한다. Windows 기본 설치 경로가 다르면 아래 클라이언트 경로를 실제 위치로 바꾼다. --roles는 로컬 읽기 계정과 편집 계정을 처음 만들 때만 붙인다. 출력에 나타나는 두 임시 암호를 해당 계정의 로그인에 사용한다.
+
+~~~powershell
+$mysql = 'C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe'
+.\.venv\Scripts\python.exe .\scripts\load_db.py --mysql $mysql --user root --roles
+~~~
+
+- db/001_schema.sql은 스키마, FK, 검사 조건, 분석·공개 기사 뷰를 만든다.
+- db/002_culture_gap.sql은 2022~2026년 출처 10건, 인구 관측 85건, 시설 유형 포함 지표 680개를 적재한다. 같은 데이터 버전으로 반복 실행할 수 있다. 승인 기사나 애플리케이션 계정을 건드리지 않는다.
+- db/003_roles.sql은 127.0.0.1의 읽기 계정과 CLI 편집 계정에 필요한 권한을 각각 부여한다. 동일 이름의 계정이 있으면 --roles를 빼고 해당 권한을 확인한다.
+
+### 2. FastAPI와 React 실행
+
+빌드한 화면을 API와 한 포트에서 실행하려면 frontend 폴더에서 npm.cmd run build를 실행하고, 아래 API 실행 직전에 LS_SERVE_WEB=1을 설정한다. 이 방식의 브라우저 주소는 http://127.0.0.1:8000 이다. 화면을 수정하며 작업하는 경우에는 아래의 Vite 개발 서버를 사용한다.
+
+workspace 폴더의 첫 번째 PowerShell에서 API를 실행한다. 암호는 숨겨서 입력하며 명령 기록에 평문으로 쓰지 않는다.
+
+~~~powershell
+$env:LS_DB_USER = 'life_story_reader'
+$env:LS_DB_PASSWORD = [Net.NetworkCredential]::new('', (Read-Host 'MySQL 읽기 계정 암호' -AsSecureString)).Password
+.\.venv\Scripts\python.exe -m uvicorn life_story.api:app --app-dir backend --host 127.0.0.1 --port 8000
+~~~
+
+두 번째 PowerShell에서도 workspace 폴더를 기준으로 프런트엔드를 실행한다.
+
+~~~powershell
+Set-Location .\frontend
+npm.cmd run dev
+~~~
+
+- 브라우저에서 http://127.0.0.1:5173 을 연다. 첫 데이터랩에는 2026년 전국 17개 시·도와 3,336곳의 합계가 표시된다.
+- 종료연도 2025년, 시작연도 2024년, 서울과 박물관으로 설정하면 데이터 표와 CSV에서 2개 행을 확인할 수 있다.
+- API 문서는 http://127.0.0.1:8000/docs 에서 확인한다. 서버는 각각 Ctrl+C로 중지한다.
+- MySQL 포트가 기본 3306과 다르면 API 창에서 LS_DB_PORT 환경변수를 설정한다.
+
+## 로컬 뉴스룸 시연
+
+두 역할의 이름을 사용하고, 승인 전에 수치와 출처를 사람이 확인한다. 동일 기사에 수정 내용이 생기면 새 버전으로 작성한다. 새 버전을 작성해도 종전 발행 버전은 새 버전이 승인·발행되기 전까지 유지된다. 다음 명령의 승인은 내부 시연을 실제로 승인할 때만 실행한다.
+
+~~~powershell
+$env:LS_DB_USER = 'life_story_editor'
+$env:LS_DB_PASSWORD = [Net.NetworkCredential]::new('', (Read-Host 'MySQL 편집 계정 암호' -AsSecureString)).Password
+$env:PYTHONPATH = (Resolve-Path .\backend).Path
+.\.venv\Scripts\python.exe -m life_story.editor draft --title '우리 지역에는 문화시설이 얼마나 있을까?' --author newsroom-author --evidence CUL-2026-50-00 --evidence CUL-2026-28-00
+# 위 명령이 출력한 숫자를 입력한다.
+$version = Read-Host '초안 버전 ID'
+.\.venv\Scripts\python.exe -m life_story.editor approve $version --reviewer newsroom-reviewer --confirm
+.\.venv\Scripts\python.exe -m life_story.editor publish $version
+~~~
+
+CLI의 작성자·검수자 입력은 로컬 작업자에게 신뢰된 환경을 전제로 한다. 팀 운영 전에는 두 역할의 실제 계정 바인딩과 권한 분리를 적용한다. 앱의 읽기 계정은 초안 테이블에 직접 접근하지 않는다.
+
+## API와 데이터 사전
+
+- [MySQL ERD](docs/LS-PL-006_ERD.md) · [API 명세서](docs/LS-PL-007_API_Specification.md) · [OpenAPI JSON](docs/openapi.json)
+- 작업 디렉터리에서 `python scripts/export_openapi.py --check`를 실행하면 현재 코드와 스냅샷의 일치 여부를 확인할 수 있다.
+
+| 경로 | 동작 |
+| --- | --- |
+| GET /api/health | DB 접속과 데이터 버전 준비 확인 |
+| GET /api/releases/current | 현재 검토 데이터와 승인·발행된 기사 목록 |
+| GET /api/filters | 연도 범위, 시·도, 유형 목록 |
+| GET /api/metrics | start_year, end_year, region, category, metric 필터 |
+| GET /api/evidence/{id} | 분자·분모, 기준일, 출처 파일, 시트·행 범위, 해시 |
+| GET /api/exports/metrics.csv | 해당 필터의 결과를 UTF-8 BOM CSV로 다운로드 |
+| GET /api/stories/{slug} | 현재 발행된 기사 |
+
+culture_metrics 뷰는 population_observation의 인구와 facility_count의 시설 수를 데이터 버전·연도·지역으로 연결한다. rate는 시설 수 ÷ 주민등록 인구 × 100,000이다. 전체 합산도 분자·분모를 먼저 합산한 뒤 계산한다. UI는 소수 둘째 자리까지 표시한다. population_observation의 양수 조건으로 0 또는 결측 분모를 적재 단계에서 거부한다. 공표된 주민등록 인구의 포함범위를 적용한다.
+
+출처는 [문화체육관광부 문화기반시설 총람 2026년판](https://www.mcst.go.kr/site/s_policy/dept/deptView.jsp?pSeq=2208)과 [행정안전부 주민등록 인구통계](https://jumin.mois.go.kr/)다. 연도별 공식 원문 링크와 체크섬은 source_file에서 확인할 수 있다. 제공 SQL은 공개 가능한 집계값 및 근거 위치만 담는다. 원본 파일의 연락처와 개별 시설 상세는 포함하지 않았다. 예시 이미지가 AI로 생성되었음을 화면에 명시했다.
+
+시설 수는 공급량 지표다. 문화생활 수준과 실제 접근성을 판단하려면 교통·운영 시간·비용·이용 경험의 별도 검증이 필요하다.
+
+## 재현과 검수
+
+- 기존 Story Lab P3 구현 묶음 ZIP을 받은 뒤 python scripts/build_seed.py <ZIP경로>로 SQL을 재생성한다. 16,201건의 시설·연도 기록과 인구 85건을 결합한 뒤 모든 행을 기존 680개 집계와 대조한다.
+- 프런트엔드 빌드는 frontend에서 npm.cmd run build로 실행한다.
+- 격리된 MySQL 검수용 DB가 준비된 경우에만 LS_RUN_MYSQL_TESTS=1을 설정한다. 테스트 전용 계정에는 자신이 만든 시험 기사를 삭제할 권한이 필요하다. backend/requirements-dev.txt 설치 후 backend 폴더에서 python -m pytest -q를 실행한다.
+- 실제 운영 전 주제·교차 팩트체크 및 편집 승인을 별도로 확인한다.
