@@ -1,12 +1,17 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowDown, ArrowRight, CircleHelp, Download, ExternalLink, Layers3, MapPin, X } from 'lucide-react'
+import { ArrowRight, ChartNoAxesColumnIncreasing, ChevronRight, CircleDot, CircleHelp, Columns3, Download, ExternalLink, List, Search, X } from 'lucide-react'
 import { Chart, chartNames, type ChartKind } from './charts'
-import { get, number, type Article, type Evidence, type FactSheet, type Filters, type Metric, type Releases, type Row } from './data'
+import { get, number, type Article, type Evidence, type FactSheet, type Filters, type Metric, type Option, type Releases, type Row } from './data'
 import './styles.css'
 
 const emptyRows: Row[] = []
 const chartKeys = Object.keys(chartNames) as ChartKind[]
+const shortcuts = [
+  { target: '#explore', icon: Columns3, label: '지역별 데이터', detail: '17개 시·도 비교·정렬' },
+  { target: '#method', icon: List, label: '출처와 계산 방법', detail: '원자료 확인 항목과 산식' },
+  { target: '#limits', icon: CircleDot, label: '데이터의 한계', detail: '이동시간·교통 등 추가 확인 항목' },
+]
 
 function useApi<T>(path: string | null) {
   const [state, setState] = useState<{ path: string; data?: T; error?: string }>()
@@ -34,30 +39,72 @@ function App() {
   const [evidence, setEvidence] = useState<string | null>(null)
   const [story, setStory] = useState<string | null>(null)
   const [retry, setRetry] = useState(0)
+  const [searchRegion, setSearchRegion] = useState('')
+  const [headerDialog, setHeaderDialog] = useState<'search' | 'newsroom' | null>(null)
+  const featured = releases.data?.articles.find(article => article.slug === 'culture-gap')
+
+  function chooseRegion(code: string) {
+    setHeaderDialog(null)
+    setSearchRegion(code)
+    setRetry(value => value + 1)
+  }
 
   return <>
     <header className="topbar">
-      <a className="wordmark" href="#top"><Layers3 aria-hidden="true" /><span>Life City Pulse<small>우리 동네 생활 관측소</small></span></a>
-      <nav aria-label="주 메뉴"><a href="#explore">데이터랩</a><a href="#method">분석 방법</a><a href="#platform">플랫폼</a></nav>
-      <span className="team">STORY LAB</span>
+      <a className="wordmark" href="#top">
+        <ChartNoAxesColumnIncreasing className="wordmark-icon" size={28} aria-hidden="true" />
+        <span>Life City Pulse<span className="wordmark-dot">.</span></span>
+      </a>
+      <nav className="public-nav" aria-label="주 메뉴">
+        <a href="#top" aria-current="page">홈</a>
+        <a href="#report">탐사보도</a>
+        <a href="#culture">생활문화</a>
+        <a href="#explore">데이터랩</a>
+      </nav>
+      <div className="mast-actions">
+        <button className="mast-button icon-button" type="button" aria-label="검색" aria-haspopup="dialog" onClick={() => setHeaderDialog('search')}><Search size={18} aria-hidden="true" /></button>
+        <button className="mast-button" type="button" aria-haspopup="dialog" onClick={() => setHeaderDialog('newsroom')}>AI 뉴스룸</button>
+      </div>
     </header>
     <main id="top">
+      <div className="home-bar" id="culture">
+        <nav aria-label="현재 위치"><a href="#report">탐사보도</a><span aria-hidden="true">/</span><a href="#culture">생활문화</a></nav>
+        <span>시연용 프로토타입</span>
+      </div>
       <section className="hero" aria-labelledby="hero-title">
         <div className="hero-content">
-          <p className="eyebrow"><MapPin size={15} aria-hidden="true" /> Culture Gap / 생활문화 데이터</p>
-          <h1 id="hero-title">우리 지역에는<br />문화시설이 얼마나<br /><em>있을까?</em></h1>
-          <p className="intro">전국 17개 시·도의 문화시설을 같은 인구 기준으로 비교해 보세요. 수치의 계산 방법과 공식 출처도 함께 확인할 수 있습니다.</p>
-          <a className="primary" href="#explore">우리 지역 비교 <ArrowDown size={17} aria-hidden="true" /></a>
+          <h1 id="hero-title">우리 지역에는<br />문화시설이<br /><em>얼마나 있을까?</em></h1>
+          <p className="intro">전국 17개 시·도, 같은 기준으로 살펴본 문화시설 공급. 인구 10만 명당 몇 곳인지 우리 지역의 값을 비교해 보세요.</p>
+          <div className="hero-actions">
+            {featured ? <button type="button" className="hero-button primary" onClick={() => setStory(featured.slug)}>기사 읽기</button> :
+              <a className="hero-button primary" href="#report">기사 읽기</a>}
+            <a className="hero-button secondary" href="#explore">지역 비교</a>
+          </div>
+          <p className="hero-note">전국 17개 시·도 · 생활문화 데이터 시연</p>
         </div>
         <figure className="hero-image">
-          <img src="/culture-library.jpg" alt="은행나무 옆에 자리한 지역 공공도서관 예시" />
-          <figcaption>AI 생성 이미지 · 시설 예시</figcaption>
+          <img src="/culture-library.jpg" width="1320" height="880" alt="은행나무 옆에 자리한 지역 공공도서관 예시" />
+          <figcaption>AI 생성 이미지 · 문화시설 예시</figcaption>
         </figure>
       </section>
-      <section className="facts" aria-label="자료 범위">
-        <div><strong>17개</strong><span>전국 시·도</span></div>
-        <div><strong>2022–2026</strong><span>시설 기준연도</span></div>
-        <div><strong>7종</strong><span>문화기반시설 유형</span></div>
+      <nav className="quick-links" aria-label="대표 기사 탐색">
+        {shortcuts.map(({ target, icon: Icon, label, detail }) => <a key={target} href={target}>
+          <span className="quick-icon"><Icon size={16} aria-hidden="true" /></span>
+          <span><strong>{label}</strong><small>{detail}</small></span>
+          <ChevronRight className="quick-arrow" size={14} aria-hidden="true" />
+        </a>)}
+      </nav>
+      <section className="section" id="report">
+        <div className="section-title"><p className="eyebrow">탐사보도 · 생활문화</p><h2>문화시설 공급량을 어떻게 비교했을까?</h2></div>
+        <p className="report-intro">지역마다 인구가 달라 시설 수만으로는 비교하기 어렵습니다. Culture Gap은 같은 인구 기준으로 전국 17개 시·도를 비교하고, 각 수치의 산식과 공식 출처를 함께 보여줍니다.</p>
+        {releases.pending && <p role="status">발행 기사를 불러오는 중입니다.</p>}
+        {releases.error && <p className="message" role="alert">{releases.error}</p>}
+        {releases.data?.articles.length === 0 && <p className="report-intro">발행된 기사는 편집 승인 후 이곳에 표시됩니다.</p>}
+        {!!releases.data?.articles.length && <div className="published"><h3>발행 기사</h3>
+          <ul className="entry-list">{releases.data.articles.map(article => <li key={article.slug}>
+            <button className="link-button" type="button" onClick={() => setStory(article.slug)}>{article.title} <ArrowRight size={15} aria-hidden="true" /></button>
+          </li>)}</ul>
+        </div>}
       </section>
       <section className="section" id="explore">
         <div className="section-title"><p className="eyebrow">Culture Gap</p><h2>지역별 문화시설 비교</h2>
@@ -65,20 +112,19 @@ function App() {
         </div>
         {filters.error && <p className="message" role="alert">{filters.error} API와 MySQL을 확인한 뒤 페이지를 새로고침하세요.</p>}
         {filters.pending && <p role="status">분석 자료를 불러오는 중입니다.</p>}
-        {filters.data && <Explore key={retry} settings={filters.data} onEvidence={setEvidence} reset={() => setRetry(value => value + 1)} />}
+        {filters.data && <Explore key={retry} settings={filters.data} initialRegion={searchRegion} onEvidence={setEvidence}
+          reset={() => chooseRegion('')} />}
       </section>
       <section className="section method" id="method">
         <div className="section-title"><p className="eyebrow">방법과 출처</p><h2>수치는 어떻게 계산했을까?</h2></div>
         <div className="method-grid">
           <article><h3>같은 기준으로 비교</h3><p>각 연도 1월 1일 문화시설을 직전 12월 말 주민등록 인구와 연결했습니다. 주민등록 인구에는 외국인이 포함되지 않습니다.</p><p className="formula">문화시설 수 ÷ 주민등록 인구 × 100,000</p></article>
-          <article><h3>해석의 범위</h3><p>이 지표는 인구 대비 시설 공급량입니다. 교통·운영시간·비용·이용 경험을 알아보려면 별도 자료와 취재가 필요합니다.</p>
+          <article id="limits"><h3>해석의 범위</h3><p>이 지표는 인구 대비 시설 공급량입니다. 교통·운영시간·비용·이용 경험을 알아보려면 별도 자료와 취재가 필요합니다.</p>
             <ul className="source-links">
               <li><a href="https://www.mcst.go.kr/site/s_policy/dept/deptView.jsp?pSeq=2208">문화체육관광부 문화기반시설 총람 <ExternalLink size={13} aria-hidden="true" /></a></li>
               <li><a href="https://jumin.mois.go.kr/">행정안전부 주민등록 인구통계 <ExternalLink size={13} aria-hidden="true" /></a></li>
             </ul></article>
         </div>
-        {!!releases.data?.articles.length && <div className="published"><h3>발행 기사</h3>
-          {releases.data.articles.map(article => <button className="link-button" type="button" key={article.slug} onClick={() => setStory(article.slug)}>{article.title} <ArrowRight size={15} /></button>)}</div>}
       </section>
       <section className="section" id="platform">
         <div className="section-title">
@@ -96,18 +142,28 @@ function App() {
       </section>
     </main>
     <footer><span>Life City Pulse / Story Lab</span><span>공공데이터 · 지역경제 · 데이터 저널리즘</span></footer>
+    {headerDialog === 'search' && <SearchDialog releases={releases.data} regions={filters.data?.regions ?? []}
+      onRegion={chooseRegion} onStory={slug => { setHeaderDialog(null); setStory(slug) }} close={() => setHeaderDialog(null)} />}
+    {headerDialog === 'newsroom' && <Drawer title="AI 뉴스룸" close={() => setHeaderDialog(null)}>
+      <p>Culture Gap의 지표를 선택해 팩트시트를 만들고 공식 출처와 산식을 검산합니다.</p>
+      <p>기사 초안·검수·발행은 로컬 편집 CLI에서 진행합니다. 승인·발행된 기사에서는 카드뉴스 원고, 60초 영상 구성안, 뉴스레터 초안을 받을 수 있습니다.</p>
+      <div className="hero-actions">
+        <a className="hero-button primary" href="#explore" onClick={() => setHeaderDialog(null)}>근거 데이터 보기</a>
+        <a className="hero-button secondary" href="#report" onClick={() => setHeaderDialog(null)}>발행 기사 보기</a>
+      </div>
+    </Drawer>}
     {story && <ArticleDialog slug={story} close={() => setStory(null)} onEvidence={setEvidence} />}
     {evidence && <EvidenceDialog id={evidence} close={() => setEvidence(null)} />}
   </>
 }
 
-function Explore({ settings, onEvidence, reset }: {
-  settings: Filters; onEvidence: (id: string) => void; reset: () => void
+function Explore({ settings, initialRegion, onEvidence, reset }: {
+  settings: Filters; initialRegion: string; onEvidence: (id: string) => void; reset: () => void
 }) {
   const { dataset, regions, categories } = settings
   const [start, setStart] = useState(dataset.last_year)
   const [end, setEnd] = useState(dataset.last_year)
-  const [region, setRegion] = useState('')
+  const [region, setRegion] = useState(initialRegion)
   const [category, setCategory] = useState('00')
   const [metric, setMetric] = useState<Metric>('rate')
   const [kind, setKind] = useState<ChartKind>('bar')
@@ -201,6 +257,27 @@ function Drawer({ title, children, close }: { title: string; children: ReactNode
     <div className="dialog-head"><h2>{title}</h2><button type="button" onClick={close} aria-label="닫기"><X size={22} /></button></div>
     {children}
   </dialog>
+}
+
+function SearchDialog({ releases, regions, onRegion, onStory, close }: {
+  releases?: Releases; regions: Option[]; onRegion: (code: string) => void; onStory: (slug: string) => void; close: () => void
+}) {
+  const [query, setQuery] = useState('')
+  const term = query.trim().toLowerCase()
+  const articles = term ? (releases?.articles ?? []).filter(article => article.title.toLowerCase().includes(term)) : []
+  const matches = term ? regions.filter(region => region.name.toLowerCase().includes(term)) : []
+  return <Drawer title="검색" close={close}>
+    <label className="search-label">시·도 또는 발행 기사 제목
+      <input type="search" value={query} onChange={event => setQuery(event.target.value)} autoFocus />
+    </label>
+    {term && !matches.length && !articles.length && <p role="status">일치하는 지역이나 발행 기사가 없습니다.</p>}
+    {!!matches.length && <ul className="entry-list">{matches.map(region => <li key={region.code}>
+      <a className="link-button" href="#explore" onClick={() => onRegion(region.code)}>{region.name} 데이터</a>
+    </li>)}</ul>}
+    {!!articles.length && <ul className="entry-list">{articles.map(article => <li key={article.slug}>
+      <button className="link-button" type="button" onClick={() => onStory(article.slug)}>{article.title}</button>
+    </li>)}</ul>}
+  </Drawer>
 }
 
 function EvidenceDialog({ id, close }: { id: string; close: () => void }) {
