@@ -80,6 +80,14 @@ td:nth-child(4),td:nth-child(5) { font-variant-numeric: tabular-nums; }
 .link-button { border: 0; background: none; padding: 0; color: var(--green); text-decoration: underline; text-underline-offset: 3px; font-size: inherit; display: inline-flex; gap: 4px; align-items: center; }
 .pagination { display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: 14px; font-size: .83rem; }
 
+.fact-toolbar { margin-top: 14px; padding: 14px 18px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; background: #eef8f3; border: 1px solid var(--rule); border-radius: 11px; }
+.fact-toolbar p, .fact-note { color: var(--muted); font-size: .87rem; }
+.fact-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.fact-item, .article-exports { border-top: 1px solid var(--rule); padding: 12px 0; }
+.fact-item h3, .article-exports h3 { margin-bottom: 8px; font-size: 1rem; }
+.fact-note { margin-top: 14px; }
+td input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--green); }
+
 .method-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 13px; }
 .method-grid article,.published { padding: 20px; }
 .method-grid article p + p { margin-top: 12px; }

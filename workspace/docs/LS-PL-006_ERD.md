@@ -1,12 +1,12 @@
 # Life City Pulse — 우리 동네 생활 관측소 | ERD
 
-**LS-PL-006 · v1.0 · 2026-12-21 · Story Lab**
+**LS-PL-006 · v1.2 · 2026-12-21 · Story Lab**
 
 공공데이터 · 지역경제 · 데이터 저널리즘
 
 지역별 기후·교통·생활·물가 등 주요 생활 지표의 변화를 자동으로 분석하고 뉴스로 전달하는 서비스입니다. 첫 시연은 전국 17개 시·도의 문화시설 공급량을 비교하는 Culture Gap입니다.
 
-범위는 Culture Gap 첫 시연의 MySQL 물리 구조다. 테이블 7개와 조회 뷰 2개를 [스키마](../db/001_schema.sql)에 맞췄다. 기존 P3 논리 설계의 확장 항목은 마지막 표에서 구현 범위를 확인할 수 있다.
+범위는 Culture Gap 첫 시연의 MySQL 물리 구조다. 테이블 8개와 조회 뷰 2개를 [스키마](../db/001_schema.sql)에 맞췄다. 기존 P3 논리 설계의 확장 항목은 마지막 표에서 구현 범위를 확인할 수 있다.
 
 ## 1. 데이터셋과 출처
 
@@ -62,6 +62,7 @@ erDiagram
     population_observation ||--o{ facility_count : provides_denominator
     category ||--o{ facility_count : classifies
     dataset_version ||--o{ article_version : supports
+    article_version ||--o| article_verification : reviewed_as
 
     region {
         char code PK
@@ -70,6 +71,10 @@ erDiagram
     category {
         char code PK
         varchar name
+    }
+    article_verification {
+        bigint article_version_id PK, FK
+        json manifest
     }
     article_version {
         bigint id PK
@@ -108,6 +113,8 @@ erDiagram
 | `public_article` | `article_version` 중 `published` 상태만 반환한다. API가 현재 데이터 버전으로 추가 필터링한다. 공개 읽기 계정에는 원본 기사 버전 테이블 조회 권한을 부여하지 않는다. |
 | 기사와 근거 | `article_version.blocks[].evidence_id`를 규칙 기반 초안 생성 시 해당 데이터셋의 `culture_metrics`에서 검증한다. 연결은 애플리케이션 규칙으로 적용하며 `blocks`의 JSON 요소에는 SQL FK가 없다. |
 
+`article_verification`은 `article_version_id`를 기본키와 외래키로 사용하므로 기사 버전마다 검수 스냅샷을 최대 한 건 보관한다. 스냅샷은 기사 제목·문장과 계산 검증을 마친 근거를 기록한다. 과거 공개 버전의 스냅샷은 보존된다.
+
 ## 3. 편집 상태와 검수
 
 ```mermaid
@@ -118,7 +125,7 @@ stateDiagram-v2
     published --> superseded: 새 승인 버전 발행
 ```
 
-- [편집 CLI](../backend/life_story/editor.py)는 발행 시 같은 slug의 버전들을 잠근 뒤 최신 승인본과 현재 데이터 버전이 맞는지 검사한다. 기존 공개본의 상태 변경과 새 공개본 발행을 한 트랜잭션에서 처리한다.
+- [편집 CLI](../backend/life_story/editor.py)는 발행 시 같은 slug의 버전들을 잠근 뒤 최신 승인본과 현재 데이터 버전이 맞는지 검사한다. 발행 직전에 기사·근거를 검수 스냅샷과 대조한다. 기존 공개본의 상태 변경과 새 공개본 발행을 한 트랜잭션에서 처리한다.
 - `ck_human_approval`은 상태에 맞는 검수자와 승인·발행시각을 요구한다. 작업자 이름은 로컬 CLI 입력값이다. 서비스 운영에서 사용하는 실제 회원 인증·팀 권한 관리는 확장 설계다.
 - 로컬 초기 적재 검수 기준은 출처 10건, 인구 85건, 집계 680건이다. 집계의 단위는 5개 연도 × 17개 시·도 × 8개 유형 코드(전체 포함)다.
 

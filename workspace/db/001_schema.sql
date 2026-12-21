@@ -101,6 +101,16 @@ CREATE TABLE IF NOT EXISTS article_version (
        AND reviewed_at IS NOT NULL AND published_at IS NOT NULL))
 );
 
+CREATE TABLE IF NOT EXISTS article_verification (
+  article_version_id BIGINT UNSIGNED PRIMARY KEY,
+  manifest JSON NOT NULL,
+  FOREIGN KEY (article_version_id) REFERENCES article_version(id) ON DELETE CASCADE,
+  CONSTRAINT ck_article_manifest CHECK (JSON_TYPE(manifest)='OBJECT')
+);
+
 CREATE OR REPLACE SQL SECURITY DEFINER VIEW public_article AS
-SELECT id,slug,title,dataset_version,blocks,published_at
-FROM article_version WHERE state='published';
+SELECT a.id,a.slug,a.title,a.dataset_version,a.blocks,a.published_at,
+       JSON_REMOVE(v.manifest,'$.author') AS manifest
+FROM article_version a
+LEFT JOIN article_verification v ON v.article_version_id=a.id
+WHERE a.state='published';

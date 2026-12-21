@@ -12,8 +12,10 @@ Story Lab의 생활데이터 저널리즘 플랫폼. 첫 시연 **Culture Gap**�
 
 - React·Vite·TypeScript의 반응형 데이터랩에서 시·도, 기간, 시설 유형, 지표를 바꾼다. 차트는 지역 비교, 시계열, 유형 구성, 히스토그램, 박스플롯, 산점도, 히트맵, 두 시점 덤벨를 지원한다.
 - FastAPI가 MySQL의 집계, 출처·근거, 필터 결과 CSV와 발행 기사를 제공한다. 초기 SQL에는 공식 원자료를 가공한 검토 데이터가 들어 있다.
-- 로컬 편집 CLI가 실제 근거 ID로 규칙 기반 초안을 만들고, 별도 검수자 승인과 최신 버전 검사를 거쳐 앱에서 조회할 수 있도록 발행한다. 공개 기사는 기본 적재에 포함되지 않는다.
-- 나머지 8개 서비스는 화면에 기획 후보로 표시한다. OpenAI·RAG·Multi-Agent 실연동, 로그인·서버 RBAC, 영상·뉴스레터 자동 생성, GA4는 후속 범위다.
+- 데이터 표에서 최대 8개 수치를 선택해 팩트시트를 열면 분자·분모·기준일·원값·표시값·원자료 위치를 확인할 수 있다.
+- 로컬 편집 CLI에서 근거를 바탕으로 초안을 생성하고, 재검산 결과를 검토한 별도 편집자가 승인한다. 발행은 최신 승인본과 승인 시점의 기사·근거가 일치할 때 가능하다.
+- 현재 공개된 검수 완료 기사에서 카드뉴스 원고, 60초 영상 구성안, 뉴스레터 초안을 Markdown으로 내려받을 수 있다. 공개 기사는 기본 적재에 포함되지 않는다.
+- 나머지 8개 서비스는 화면에 기획 후보로 표시한다. OpenAI·RAG·Multi-Agent 실연동, 로그인·서버 RBAC, 영상 인코딩, 뉴스레터 발송 및 GA4는 후속 범위다.
 
 ## 플랫폼 구성도와 코드 대응
 
@@ -39,7 +41,7 @@ flowchart LR
 
 ## 실행 위치와 설치
 
-Windows 11의 **이 저장소 workspace 폴더**에서 PowerShell을 연다. 검증 환경은 Python 3.12.10, Node.js 24, MySQL 8.0.46이다. Python 3.10.10의 실제 환경 검증은 대기다.
+Windows 11의 **이 저장소 workspace 폴더**에서 PowerShell을 연다. 검증 환경은 Python 3.12.10, Node.js 24, MySQL 8.0.46이다. 현재 FastAPI와 Uvicorn 고정 버전은 Python 3.11 이상을 요구한다.
 
 ~~~powershell
 python -m venv .venv
@@ -58,9 +60,17 @@ $mysql = 'C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe'
 .\.venv\Scripts\python.exe .\scripts\load_db.py --mysql $mysql --user root --roles
 ~~~
 
-- db/001_schema.sql은 스키마, FK, 검사 조건, 분석·공개 기사 뷰를 만든다.
+- db/001_schema.sql은 스키마, FK, 검사 조건, 편집 검수 기록, 분석·공개 기사 뷰를 만든다.
 - db/002_culture_gap.sql은 2022~2026년 출처 10건, 인구 관측 85건, 시설 유형 포함 지표 680개를 적재한다. 같은 데이터 버전으로 반복 실행할 수 있다. 승인 기사나 애플리케이션 계정을 건드리지 않는다.
 - db/003_roles.sql은 127.0.0.1의 읽기 계정과 CLI 편집 계정에 필요한 권한을 각각 부여한다. 동일 이름의 계정이 있으면 --roles를 빼고 해당 권한을 확인한다.
+
+기존 DB는 같은 적재 명령을 --roles 없이 다시 실행한다. 이어서 DB 관리자 세션에서 아래 권한을 추가한다. 자체 편집 계정을 쓰는 경우 동일한 테이블 권한을 해당 계정에 부여한다.
+
+~~~sql
+GRANT SELECT,INSERT,UPDATE ON life_story.article_verification TO 'life_story_editor'@'127.0.0.1';
+~~~
+
+기존 기사는 계속 조회할 수 있다. 과거 승인본을 새로 발행하려면 사람이 다시 검수해 승인 기록을 만든다. 기존 발행 기사에서 파생 원고를 만들려면 새로운 편집 버전을 작성해 검수·발행한다.
 
 ### 2. FastAPI와 React 실행
 
@@ -97,9 +107,13 @@ $env:PYTHONPATH = (Resolve-Path .\backend).Path
 .\.venv\Scripts\python.exe -m life_story.editor draft --title '우리 지역에는 문화시설이 얼마나 있을까?' --author newsroom-author --evidence CUL-2026-50-00 --evidence CUL-2026-28-00
 # 위 명령이 출력한 숫자를 입력한다.
 $version = Read-Host '초안 버전 ID'
+.\.venv\Scripts\python.exe -m life_story.editor review $version
+# JSON의 수치, 기준일, 원자료 위치와 기사 문장을 사람이 확인한 뒤 승인한다.
 .\.venv\Scripts\python.exe -m life_story.editor approve $version --reviewer newsroom-reviewer --confirm
 .\.venv\Scripts\python.exe -m life_story.editor publish $version
 ~~~
+
+브라우저의 **방법과 출처**에서 발행 기사를 열면 해당 승인 버전의 원고 3종을 받을 수 있다. 새 버전으로 교체된 경우 최신 기사를 다시 열어 다운로드한다.
 
 CLI의 작성자·검수자 입력은 로컬 작업자에게 신뢰된 환경을 전제로 한다. 팀 운영 전에는 두 역할의 실제 계정 바인딩과 권한 분리를 적용한다. 앱의 읽기 계정은 초안 테이블에 직접 접근하지 않는다.
 
@@ -116,7 +130,9 @@ CLI의 작성자·검수자 입력은 로컬 작업자에게 신뢰된 환경을
 | GET /api/metrics | start_year, end_year, region, category, metric 필터 |
 | GET /api/evidence/{id} | 분자·분모, 기준일, 출처 파일, 시트·행 범위, 해시 |
 | GET /api/exports/metrics.csv | 해당 필터의 결과를 UTF-8 BOM CSV로 다운로드 |
-| GET /api/stories/{slug} | 현재 발행된 기사 |
+| GET /api/stories/{slug} | 현재 발행된 기사와 파생 원고 제공 여부 |
+| GET /api/fact-sheets | 선택한 근거 1~8개 검산과 원자료 위치 |
+| GET /api/stories/{slug}/exports/{kind} | 해당 공개 기사 버전의 Markdown 원고 |
 
 culture_metrics 뷰는 population_observation의 인구와 facility_count의 시설 수를 데이터 버전·연도·지역으로 연결한다. rate는 시설 수 ÷ 주민등록 인구 × 100,000이다. 전체 합산도 분자·분모를 먼저 합산한 뒤 계산한다. UI는 소수 둘째 자리까지 표시한다. population_observation의 양수 조건으로 0 또는 결측 분모를 적재 단계에서 거부한다. 공표된 주민등록 인구의 포함범위를 적용한다.
 

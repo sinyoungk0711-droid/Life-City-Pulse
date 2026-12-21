@@ -12,12 +12,14 @@ from fastapi.staticfiles import StaticFiles
 from pymysql.err import Error as DatabaseError
 
 from . import schemas
+from .content import render_asset
 from .db import current_dataset, database
+from .facts import FORMULA, LIMITATION, METRIC_COLUMNS, FactInvalid, FactUnavailable, load_facts
 
 app = FastAPI(
     title="Life City Pulse — 우리 동네 생활 관측소",
-    version="0.1.0",
-    description="Culture Gap의 지역별 문화시설 지표, 근거, 발행 기사 조회 API.",
+    version="0.2.0",
+    description="Culture Gap 문화시설 지표, 팩트시트, 발행 기사와 파생 원고 조회 API.",
     responses={503: {"model": schemas.ErrorDetail, "description": "DB 또는 데이터셋 사용 불가"}},
 )
 log = logging.getLogger(__name__)
@@ -25,8 +27,7 @@ Code = Annotated[str, Query(pattern=r"^\d{2}$", description="두 자리 코드 �
 Year = Annotated[int, Query(ge=1900, le=2200)]
 FILTER_ERRORS = {422: {"model": schemas.FilterError, "description": "필터 형식 또는 데이터셋 연도 범위 오류"}}
 NOT_FOUND = {404: {"model": schemas.ErrorDetail, "description": "현재 데이터 버전에서 대상을 찾을 수 없음"}}
-METRIC_COLUMNS = """evidence_id, year, region_code, region, category_code, category,
-facility_count, population, rate, facility_date, population_date"""
+CONFLICT = {409: {"model": schemas.ErrorDetail, "description": "근거나 검수 기록을 다시 확인해야 함"}}
 
 
 @app.exception_handler(DatabaseError)
@@ -154,20 +155,93 @@ def evidence(evidence_id: str):
             (current_dataset(), *filenames))
         return {"row": row, "version": current_dataset(), "sources": cursor.fetchall(),
                 "locations": json.loads(row.pop("source_locations")),
-                "formula": "문화시설 수 ÷ 주민등록 인구 × 100,000"}
+                "formula": FORMULA}
 
 
-@app.get("/api/stories/{slug}", response_model=schemas.Article, responses=NOT_FOUND, summary="현재 공개 기사")
-def article(slug: str):
+@app.get("/api/fact-sheets", response_model=schemas.FactSheet, responses={**NOT_FOUND, **CONFLICT},
+         summary="선택한 지표의 검산 결과와 원자료 위치")
+def fact_sheet(evidence_id: Annotated[list[schemas.EvidenceId], Query(min_length=1, max_length=8)]):
+    with database() as cursor:
+        dataset = require_dataset(cursor)
+        version = dataset["version"]
+        try:
+            facts = load_facts(cursor, version, evidence_id)
+        except FactUnavailable as error:
+            raise HTTPException(404, str(error)) from error
+        except FactInvalid as error:
+            raise HTTPException(409, str(error)) from error
+        names = sorted({fact[key] for fact in facts for key in ("facility_source", "population_source")})
+        slots = ",".join(["%s"] * len(names))
+        cursor.execute(
+            f"""SELECT filename,publisher,source_url,sha256,collected_at FROM source_file
+                WHERE dataset_version=%s AND filename IN ({slots}) ORDER BY filename""",
+            (version, *names),
+        )
+        sources = cursor.fetchall()
+        if len(sources) != len(names):
+            raise HTTPException(409, "일부 원자료 출처를 확인할 수 없습니다.")
+    return {"version": version, "facts": facts, "sources": sources, "formula": FORMULA, "limitation": LIMITATION}
+
+
+def published_article(slug: str):
     with database() as cursor:
         cursor.execute(
-            """SELECT id,slug,title,dataset_version,blocks,published_at FROM public_article
-               WHERE slug=%s AND dataset_version=%s""", (slug, current_dataset()))
+            """SELECT id,slug,title,dataset_version,blocks,published_at,manifest
+               FROM public_article WHERE slug=%s AND dataset_version=%s""",
+            (slug, current_dataset()),
+        )
         row = cursor.fetchone()
     if row is None:
         raise HTTPException(404, "공개된 기사가 없습니다.")
     row["blocks"] = json.loads(row["blocks"])
-    return row
+    stored = row.pop("manifest")
+    manifest = json.loads(stored) if stored else None
+    if manifest is not None and (
+        manifest["article_version"], manifest["slug"], manifest["title"], manifest["dataset_version"], manifest["blocks"]
+    ) != (row["id"], row["slug"], row["title"], row["dataset_version"], row["blocks"]):
+        manifest = None
+    return row, manifest
+
+
+@app.get("/api/stories/{slug}", response_model=schemas.Article, responses=NOT_FOUND, summary="현재 공개 기사")
+def article(slug: str):
+    row, manifest = published_article(slug)
+    return {**row, "exports_available": manifest is not None}
+
+
+@app.get(
+    "/api/stories/{slug}/exports/{kind}",
+    response_class=Response,
+    summary="현재 승인·발행된 기사의 파생 원고 다운로드",
+    responses={
+        **NOT_FOUND,
+        **CONFLICT,
+        200: {
+            "content": {"text/markdown": {"schema": {"type": "string"}}},
+            "headers": {
+                "Content-Disposition": {"schema": {"type": "string"}},
+                "X-Article-Version": {"schema": {"type": "string"}},
+                "X-Dataset-Version": {"schema": {"type": "string"}},
+            },
+        },
+    },
+)
+def article_export(slug: str, kind: schemas.AssetKind, article_version: Annotated[int, Query(gt=0)]):
+    row, manifest = published_article(slug)
+    if row["id"] != article_version:
+        raise HTTPException(404, "요청한 버전은 현재 공개 상태가 아닙니다.")
+    if manifest is None:
+        raise HTTPException(409, "파생 원고에는 근거 검수가 기록된 발행본이 필요합니다.")
+    return Response(
+        render_asset(row, manifest, kind),
+        media_type="text/markdown",
+        headers={
+            "Content-Disposition": f'attachment; filename="culture-gap-{row["id"]}-{kind}.md"',
+            "X-Article-Version": str(row["id"]),
+            "X-Dataset-Version": row["dataset_version"],
+        },
+    )
+
 
 # The built single-page client can share the API's localhost origin.
 if os.environ.get("LS_SERVE_WEB") == "1":

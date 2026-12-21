@@ -1,10 +1,12 @@
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, WithJsonSchema
+from pydantic import BaseModel, StringConstraints, WithJsonSchema
 
 
 Metric = Literal["rate", "count"]
+AssetKind = Literal["card", "video-script", "newsletter"]
+EvidenceId = Annotated[str, StringConstraints(pattern=r"^CUL-[0-9]{4}-[0-9]{2}-[0-9]{2}$")]
 
 
 class Dataset(BaseModel):
@@ -85,6 +87,31 @@ class Evidence(BaseModel):
     formula: str
 
 
+class FactRecord(BaseModel):
+    evidence_id: EvidenceId
+    year: int
+    region: str
+    category: str
+    facility_count: int
+    population: int
+    rate: str
+    display_rate: str
+    facility_date: date
+    population_date: date
+    facility_source: str
+    population_source: str
+    population_row: int
+    locations: list[SourceLocation]
+
+
+class FactSheet(BaseModel):
+    version: str
+    facts: list[FactRecord]
+    sources: list[SourceFile]
+    formula: str
+    limitation: str
+
+
 class ArticleBlock(BaseModel):
     evidence_id: str
     text: str
@@ -94,6 +121,7 @@ class Article(ArticleSummary):
     id: int
     dataset_version: str
     blocks: list[ArticleBlock]
+    exports_available: bool
     published_at: Annotated[datetime, WithJsonSchema({
         "type": "string",
         "description": "UTC timestamp from MySQL DATETIME, without an offset suffix.",

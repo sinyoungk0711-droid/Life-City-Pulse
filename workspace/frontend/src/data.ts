@@ -26,8 +26,26 @@ export type Evidence = {
 }
 export type Releases = { articles: Array<{ slug: string; title: string }> }
 export type Article = {
+  id: number
   title: string
+  exports_available: boolean
   blocks: Array<{ text: string; evidence_id: string }>
+}
+
+export type FactSheet = {
+  version: string
+  formula: string
+  limitation: string
+  sources: Evidence['sources']
+  facts: Array<Pick<Row, 'evidence_id' | 'year' | 'region' | 'category' |
+    'facility_count' | 'population' | 'facility_date' | 'population_date'> & {
+      rate: string
+      display_rate: string
+      facility_source: string
+      population_source: string
+      population_row: number
+      locations: Evidence['locations']
+    }>
 }
 
 export const number = (value: number, digits = 0) =>

@@ -1,12 +1,12 @@
 # Life City Pulse — 우리 동네 생활 관측소 | API 명세서
 
-**LS-PL-007 · v1.0 · 2026-12-21 · Story Lab**
+**LS-PL-007 · v1.2 · 2026-12-21 · Story Lab**
 
 공공데이터 · 지역경제 · 데이터 저널리즘
 
 지역별 기후·교통·생활·물가 등 주요 생활 지표의 변화를 자동으로 분석하고 뉴스로 전달하는 서비스입니다. 첫 시연은 전국 17개 시·도의 문화시설 공급량을 비교하는 Culture Gap입니다.
 
-API 런타임 버전은 `0.1.0`이며 기본 주소는 `http://127.0.0.1:8000`이다. `/docs`에서 Swagger UI를, `/openapi.json`에서 실행 중인 계약을 확인한다. 저장소의 [OpenAPI JSON](openapi.json)은 [FastAPI 앱](../backend/life_story/api.py)에서 생성한 스냅샷이다.
+API 런타임 버전은 `0.2.0`이며 기본 주소는 `http://127.0.0.1:8000`이다. `/docs`에서 Swagger UI를, `/openapi.json`에서 실행 중인 계약을 확인한다. 저장소의 [OpenAPI JSON](openapi.json)은 [FastAPI 앱](../backend/life_story/api.py)에서 생성한 스냅샷이다.
 
 ## 1. 요청 공통 규칙
 
@@ -24,7 +24,9 @@ API 런타임 버전은 `0.1.0`이며 기본 주소는 `http://127.0.0.1:8000`�
 | P03 | `/api/metrics` | `200` `version`, `metric`, `rows[]`. 유효한 코드 조합에 해당 행이 없으면 빈 배열이다. | `422`, `503` |
 | P04 | `/api/evidence/{evidence_id}` | `200` `row`, `version`, `sources[]`, `locations[]`, `formula`. 근거는 현재 버전에서 조회한다. | `404`, `503` |
 | P05 | `/api/exports/metrics.csv` | `200` `text/csv` UTF-8 BOM. 데이터가 0행이면 헤더만 반환한다. | `422`, `503` |
-| P06 | `/api/stories/{slug}` | `200` `id`, `slug`, `title`, `dataset_version`, `blocks[]`, `published_at`. 현재 공개된 기사만 조회한다. | `404`, `503` |
+| P06 | `/api/stories/{slug}` | `200` `id`, `slug`, `title`, `dataset_version`, `blocks[]`, `published_at`, `exports_available`. 현재 공개된 기사만 조회한다. | `404`, `503` |
+| FACT-001·002 | `/api/fact-sheets` | `200` `version`, `facts[]`, `sources[]`, `formula`, `limitation`. | `404`, `409`, `422`, `503` |
+| CON-001·002·004 | `/api/stories/{slug}/exports/{kind}` | `200` `text/markdown` 다운로드. | `404`, `409`, `422`, `503` |
 
 `dataset`은 `version`, `first_year`, `last_year`, `title`을 포함한다. `503`은 연결 오류와 선택된 데이터셋을 조회할 수 없는 상태에 사용한다. 근거와 기사 조회는 현재 버전에서 일치하는 행이 없으면 `404`다.
 
@@ -60,6 +62,13 @@ API 런타임 버전은 `0.1.0`이며 기본 주소는 `http://127.0.0.1:8000`�
 dataset_version,evidence_id,year,region_code,region,category_code,category,facility_count,population,rate,facility_date,population_date
 ```
 
+### 팩트시트와 승인 기사 원고
+
+- 팩트시트 쿼리는 `evidence_id`를 1~8개 반복한다. 중복 ID는 한 번만 반환하며 입력 순서를 유지한다. 각 행에 수치, 기준일, 정확도 8자리의 `rate`, 화면 표시 2자리의 `display_rate`, 시설 파일·시트·행 범위와 인구 파일·행을 반환한다. 출처 목록과 산식은 공통이다. 건수가 0인 시설 행은 시트 행 범위 없이 출처 파일로 추적할 수 있다.
+- 팩트시트는 현재 데이터 버전에서 한 건이라도 알 수 없는 ID가 있으면 404, 재계산 결과·기준일·출처 중 검수할 수 없는 항목이 있으면 409를 반환한다. 일부 성공 응답으로 누락을 숨기지 않는다.
+- 파생 원고 `kind`는 `card`, `video-script`, `newsletter`다. 기사 조회에 나온 `id`를 `article_version` 쿼리로 지정한다. 발행이 교체된 버전은 404, 과거 승인 스냅샷이 없는 공개 기사는 409다. `X-Article-Version`과 `X-Dataset-Version` 헤더가 원본 버전을 식별한다.
+- 원고는 검수된 수치·근거 ID와 해석 범위를 포함한다. 로컬 기사 흐름은 초안 생성 → 사람이 근거 검토 → 승인 → 발행이다.
+
 ## 3. 실행 예시와 오류 확인
 
 ```powershell
@@ -69,6 +78,7 @@ $query = 'start_year=2024&end_year=2025&region=11&category=02&metric=count'
 (Invoke-RestMethod "$api/metrics?$query").rows
 Invoke-WebRequest "$api/exports/metrics.csv?$query" -OutFile 'culture-gap.csv'
 (Invoke-RestMethod "$api/evidence/CUL-2026-50-00").row
+(Invoke-RestMethod "$api/fact-sheets?evidence_id=CUL-2026-50-00&evidence_id=CUL-2026-28-00").facts
 ```
 
 정상 검수 기준은 서울 박물관 JSON·CSV에 같은 2행, 제주 전체 시설 근거에 시설 135곳과 주민등록 인구 664,792명이다. 제주 비교 지표는 화면에서 20.31곳으로 표시된다. 공급량으로 실제 문화 접근성을 판단하려면 이동시간·운영시간·이용료 등 추가 자료가 필요하다.
@@ -87,6 +97,6 @@ Invoke-WebRequest "$api/exports/metrics.csv?$query" -OutFile 'culture-gap.csv'
 | P01~P06의 승인 스냅샷 `release_id` 매개변수 | `LS_DATASET_VERSION` 기반 조회이며 `release_id`는 받지 않는다. P01은 검토 데이터와 발행 기사 목록을 반환한다. |
 | P07 승인 자산 `GET /assets/{asset_id}` | 확장 범위. 영상·PDF·자막을 발행 스냅샷으로 묶는 조회 API가 필요하다. |
 | E01·E02 AI 실행 및 상태 | 확장 범위. OpenAI·RAG·Agent와 사용량 계측은 현재 API 바깥이다. |
-| E03·E04·E05 뉴스룸 초안·승인·발행 | 로컬 `draft`, `approve`, `publish` 명령으로 시연한다. 운영용 인증·보류 판정·승인 해시·멱등키가 포함된 HTTP 계약은 후속 작업이다. |
+| E03·E04·E05 뉴스룸 초안·승인·발행 | 로컬 `draft`, `review`, `approve`, `publish` 명령으로 실행한다. 운영용 인증·보류 판정·승인 해시·멱등키가 포함된 HTTP 계약은 후속 작업이다. |
 
 라우트나 모델을 변경하면 `workspace` 폴더에서 `python scripts/export_openapi.py`로 스냅샷을 갱신한다. `python scripts/export_openapi.py --check`는 저장한 명세를 현재 앱에서 생성한 결과와 대조한다.

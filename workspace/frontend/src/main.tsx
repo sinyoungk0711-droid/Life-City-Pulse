@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowDown, ArrowRight, CircleHelp, Download, ExternalLink, Layers3, MapPin, X } from 'lucide-react'
 import { Chart, chartNames, type ChartKind } from './charts'
-import { get, number, type Article, type Evidence, type Filters, type Metric, type Releases, type Row } from './data'
+import { get, number, type Article, type Evidence, type FactSheet, type Filters, type Metric, type Releases, type Row } from './data'
 import './styles.css'
 
 const emptyRows: Row[] = []
@@ -112,6 +112,12 @@ function Explore({ settings, onEvidence, reset }: {
   const [metric, setMetric] = useState<Metric>('rate')
   const [kind, setKind] = useState<ChartKind>('bar')
   const [page, setPage] = useState(0)
+  const [picked, setPicked] = useState<string[]>([])
+  const [showFacts, setShowFacts] = useState(false)
+
+  function toggleFact(id: string) {
+    setPicked(ids => ids.includes(id) ? ids.filter(item => item !== id) : ids.length < 8 ? [...ids, id] : ids)
+  }
 
   const years = Array.from({ length: dataset.last_year - dataset.first_year + 1 }, (_, i) => i + dataset.first_year)
   const params = new URLSearchParams({ start_year: String(start), end_year: String(end), metric })
@@ -155,13 +161,26 @@ function Explore({ settings, onEvidence, reset }: {
           <span>출처는 아래 표에서 각 수치의 근거를 확인할 수 있습니다.</span>}
       </div>
     </div>
+    {(!!rows.length || !!picked.length) && <div className="fact-toolbar">
+      <div><strong>팩트시트</strong><p>표에서 수치를 최대 8개 선택해 산식과 출처를 확인하세요.</p></div>
+      <div className="fact-actions">
+        <span className="quiet" role="status">{picked.length} / 8개 선택</span>
+        <button className="ghost" type="button" disabled={!picked.length} onClick={() => setPicked([])}>선택 해제</button>
+        <button className="ghost" type="button" disabled={!picked.length} onClick={() => setShowFacts(true)}>팩트시트 보기</button>
+      </div>
+    </div>}
+    {showFacts && <FactSheetDialog ids={picked} close={() => setShowFacts(false)} />}
     {!!rows.length && <div className="table-card">
       <div className="table-heading"><h3>데이터와 출처</h3><span>{rows.length}개 관측 · 버전 {data?.version}</span></div>
       <div className="table-scroll" tabIndex={0} role="region" aria-label="문화시설 데이터 표">
-        <table><thead><tr><th scope="col">연도</th><th scope="col">시·도</th><th scope="col">유형</th><th scope="col">시설 수</th><th scope="col">인구 10만 명당</th><th scope="col">출처</th></tr></thead>
+        <table><thead><tr><th scope="col">연도</th><th scope="col">시·도</th><th scope="col">유형</th><th scope="col">시설 수</th><th scope="col">인구 10만 명당</th><th scope="col">출처</th><th scope="col">팩트시트</th></tr></thead>
           <tbody>{rows.slice(page * pageSize, (page + 1) * pageSize).map(row => <tr key={row.evidence_id}>
             <td>{row.year}</td><td>{row.region}</td><td>{row.category}</td><td>{number(row.facility_count)}</td><td>{number(row.rate, 2)}</td>
             <td><button className="link-button" type="button" onClick={() => onEvidence(row.evidence_id)} aria-label={row.year+'년 '+row.region+' '+row.category+' 근거 보기'}>근거 보기</button></td>
+            <td><input type="checkbox" checked={picked.includes(row.evidence_id)}
+              disabled={picked.length >= 8 && !picked.includes(row.evidence_id)}
+              onChange={() => toggleFact(row.evidence_id)}
+              aria-label={row.year + '년 ' + row.region + ' ' + row.category + ' 팩트시트에 추가'} /></td>
           </tr>)}</tbody>
         </table>
       </div>
@@ -204,12 +223,55 @@ function EvidenceDialog({ id, close }: { id: string; close: () => void }) {
   </Drawer>
 }
 
+function FactSheetDialog({ ids, close }: { ids: string[]; close: () => void }) {
+  const query = new URLSearchParams(ids.map(id => ['evidence_id', id]))
+  const result = useApi<FactSheet>('/fact-sheets?' + query.toString())
+  const sheet = result.data
+  return <Drawer title="선택한 수치의 팩트시트" close={close}>
+    {result.pending && <p role="status">수치와 출처를 대조하고 있습니다.</p>}
+    {result.error && <p role="alert">{result.error}</p>}
+    {sheet && <>
+      <p className="quiet">데이터 버전 {sheet.version}</p>
+      <p>{sheet.formula}</p>
+      {sheet.facts.map(fact => <section className="fact-item" key={fact.evidence_id}>
+        <h3>{fact.year}년 {fact.region} · {fact.category}</h3>
+        <p className="formula">{number(fact.facility_count)} ÷ {number(fact.population)} × 100,000 = {fact.display_rate}곳</p>
+        <p>시설 기준일 {fact.facility_date} / 인구 기준일 {fact.population_date}</p>
+        <p className="quiet">근거 ID {fact.evidence_id} · 원값 {fact.rate}</p>
+        <details>
+          <summary>원자료 위치</summary>
+          <p>시설 원본 {fact.facility_source}</p>
+          {fact.locations.map(location => <p key={location.sheet}>
+            {location.sheet} 시트 · {location.rows.map(([start, end]) => start === end ? start : start + '–' + end).join(', ')}행
+          </p>)}
+          <p>인구 원본 {fact.population_source} · {fact.population_row}행</p>
+        </details>
+      </section>)}
+      <h3>공식 출처</h3>
+      <ul className="source-links">
+        {sheet.sources.map(source => <li key={source.filename}>
+          <a href={source.source_url}>{source.publisher} · {source.filename}</a>
+        </li>)}
+      </ul>
+      <p className="fact-note">{sheet.limitation}</p>
+    </>}
+  </Drawer>
+}
+
 function ArticleDialog({ slug, close, onEvidence }: { slug: string; close: () => void; onEvidence: (id: string) => void }) {
   const result = useApi<Article>('/stories/' + encodeURIComponent(slug))
   return <Drawer title={result.data?.title ?? '발행 기사'} close={close}>
     {result.pending && <p role="status">기사를 불러오는 중입니다.</p>}
     {result.error && <p role="alert">{result.error}</p>}
     {result.data?.blocks.map((block, index) => <p key={index}>{block.text} <button className="link-button" type="button" onClick={() => onEvidence(block.evidence_id)}>근거 보기</button></p>)}
+    {result.data?.exports_available && <div className="article-exports">
+      <h3>승인 기사 활용</h3>
+      <div className="fact-actions">
+        {([['card', '카드뉴스 원고'], ['video-script', '60초 영상 구성안'], ['newsletter', '뉴스레터 초안']] as const).map(([kind, name]) =>
+          <a className="outline" key={kind}
+            href={'/api/stories/' + encodeURIComponent(slug) + '/exports/' + kind + '?article_version=' + result.data?.id}>{name}</a>)}
+      </div>
+    </div>}
   </Drawer>
 }
 
