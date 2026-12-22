@@ -11,6 +11,7 @@ from .activity import audit
 from .db import current_dataset, database
 from .facts import load_facts, statement
 from .newsroom import Access, EvidenceIds, require_role
+from .storyboard import configuration, storyboard
 
 router = APIRouter(prefix="/api/workspace", tags=["편집 업무 공간"])
 WorkKind = Literal["research", "business"]
@@ -21,6 +22,7 @@ Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, ma
 
 class RunInput(BaseModel):
     evidence_ids: EvidenceIds
+    engine: Literal["rules", "openai"] = "rules"
 
 
 class EventInput(BaseModel):
@@ -205,14 +207,24 @@ def agents(role: Access):
         return run_records(cursor, "agent")
 
 
-@router.post("/agents", status_code=201, response_model=Run, summary="실제 데이터 근거 처리 및 규칙 기반 기사 문장 생성")
+@router.get("/agents/capabilities", summary="뉴스룸 영상 연출안 제공 여부")
+def agent_capabilities(role: Access) -> dict[str, bool]:
+    return {"openai": all(configuration())}
+
+
+@router.post("/agents", status_code=201, response_model=Run, summary="근거 분석 및 선택형 AI 영상 연출안 생성")
 def run_agent(body: RunInput, role: Access):
     audit_write(role)
+    key, model = configuration()
+    if body.engine == "openai" and (not key or not model):
+        raise HTTPException(503, "서버에 OpenAI API 키와 모델을 설정하세요.")
+    if body.engine == "openai" and len(body.evidence_ids) > 3:
+        raise HTTPException(422, "60초 연출안은 근거 ID를 최대 3개까지 사용합니다.")
     version = current_dataset()
     with database(write=True) as cursor:
         summary = quality(cursor, version)
         result = {
-            "engine": "rules",
+            "engine": body.engine,
             "evidence_ids": body.evidence_ids,
             "steps": [
                 {"name": "취재 범위 설정", "detail": "데이터 버전 " + version},
@@ -234,6 +246,14 @@ def run_agent(body: RunInput, role: Access):
         except ValueError as error:
             result["note"] = str(error)
             state = "needs_review"
+    if body.engine == "openai" and state == "completed":
+        try:
+            result["storyboard"] = storyboard(facts, key, model)
+            result["steps"].append({"name": "OpenAI 영상 연출안", "detail": "근거 ID별 화면·이미지 프롬프트 생성"})
+        except (OSError, ValueError, TypeError, KeyError):
+            result["note"] = "AI 연출안을 받을 수 없습니다. 모델 설정 또는 응답 형식을 확인하세요. 검산 문장은 보존했습니다."
+            state = "needs_review"
+    with database(write=True) as cursor:
         return save_run(cursor, "agent", state, result, role, version)
 
 

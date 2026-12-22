@@ -1,16 +1,17 @@
 # Life City Pulse — 우리 동네 생활 관측소 | API 명세서
 
-**LS-PL-007 · v1.7 · 2026-12-22 · Story Lab**
+**LS-PL-007 · v1.8 · 2026-12-22 · Story Lab**
 
 공공데이터 · 지역경제 · 데이터 저널리즘
 
 지역별 기후·교통·생활·물가 등 주요 생활 지표의 변화를 자동으로 분석하고 뉴스로 전달하는 서비스입니다. 첫 시연은 전국 17개 시·도의 문화시설 공급량을 비교하는 Culture Gap입니다.
 
-API 런타임 버전은 `0.7.0`이며 기본 주소는 `http://127.0.0.1:8000`이다. `/docs`에서 Swagger UI를, `/openapi.json`에서 실행 중인 계약을 확인한다. 저장소의 [OpenAPI JSON](openapi.json)은 [FastAPI 앱](../backend/life_story/api.py)에서 생성한 스냅샷이다.
+API 런타임 버전은 `0.8.0`이며 기본 주소는 `http://127.0.0.1:8000`이다. `/docs`에서 Swagger UI를, `/openapi.json`에서 실행 중인 계약을 확인한다. 저장소의 [OpenAPI JSON](openapi.json)은 [FastAPI 앱](../backend/life_story/api.py)에서 생성한 스냅샷이다.
 
 ## 1. 요청 공통 규칙
 
 - 현재 데이터는 `LS_DATASET_VERSION` 환경변수로 선택한다. 기본값 `721f0d724030`은 2022~2026년 시연 데이터다.
+- 지표·CSV·필터·근거·팩트시트 조회에 `scope=library`를 지정하면 `public-library-2017-26`을 사용한다. 이 범위의 시설 코드는 `01`이며 전국 17개 시·도 2017~2026년 자료를 조회한다. 근거 ID는 데이터 버전과 함께 사용한다. 기사 발행과 P3 미디어 조회는 현재 시연 데이터 기준이다.
 - 표의 조회 API는 브라우저 로그인 없이 호출할 수 있는 읽기 경로다. 쓰기는 [로컬 CLI](../backend/life_story/editor.py)에서 전용 MySQL 계정으로 실행한다.
 - 성공 본문은 CSV를 제외하고 JSON이다. 지역·시설 코드는 선행 0을 보존하는 문자열이다. 날짜는 `YYYY-MM-DD`, 기사 `published_at`은 UTC에 기록된 타임스탬프를 오프셋 표기 없이 반환한다.
 
@@ -129,7 +130,8 @@ Invoke-WebRequest "$api/exports/metrics.csv?$query" -OutFile 'culture-gap.csv'
 | 경로 | 동작 | 권한 |
 | --- | --- | --- |
 | `/api/account/signup` · `/login` · `/logout` · `/session` | 로컬 계정 등록, 로그인·로그아웃, 로그인 상태 조회. 로그인은 HttpOnly 세션 쿠키를 반환한다. | 독자 |
-| `/api/workspace/agents` | 근거 ID를 검산하고 규칙 기반 기사 문장과 실행 단계를 저장한다. | 쓰기 작성자·편집자 |
+| `/api/workspace/agents` | 근거 ID를 검산하고 규칙 기반 기사 문장과 실행 단계를 저장한다. `POST`의 `engine`은 기본 `rules`이며 `openai`를 선택하면 최대 3개 근거의 영상 연출안을 요청한다. 응답의 `result.storyboard`는 검수 전 결과다. 미설정 시 `503`, 공급자 응답 오류 시 `needs_review` 작업을 기록한다. | 쓰기 작성자·편집자 |
+| `/api/workspace/agents/capabilities` | `GET`으로 `{openai: boolean}`을 반환한다. 서버 환경에서 키와 모델을 설정했는지 확인하며 설정값은 응답에 표시하지 않는다. | 뉴스룸 로그인 |
 | `/api/workspace/ledger` · `/ledger/validate` | 공식 자료 원장과 결합 상태 조회, 결합 품질 검사 기록. | 쓰기 작성자·편집자 |
 | `/api/workspace/items/{kind}` · `/items/{kind}/{item_id}` | 취재·사업 항목 등록, 조회, 수정. | 쓰기 작성자·편집자 |
 | `/api/workspace/knowledge?q=...` | 근거 ID, 지역·유형, 공식 출처 텍스트 검색. | 뉴스룸 |

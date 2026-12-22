@@ -133,16 +133,16 @@ function App() {
   </>
 }
 
-function Explore({ settings, initialRegion, onEvidence, reset }: {
-  settings: Filters; initialRegion: string; onEvidence: (id: string) => void; reset: () => void
+function Explore({ settings, initialRegion, onEvidence, reset, library = false }: {
+  settings: Filters; initialRegion: string; onEvidence: (id: string) => void; reset: () => void; library?: boolean
 }) {
   const { dataset, regions, categories } = settings
-  const [start, setStart] = useState(dataset.last_year)
+  const [start, setStart] = useState(library ? dataset.first_year : dataset.last_year)
   const [end, setEnd] = useState(dataset.last_year)
   const [region, setRegion] = useState(initialRegion)
-  const [category, setCategory] = useState('00')
+  const [category, setCategory] = useState(library ? '01' : '00')
   const [metric, setMetric] = useState<Metric>('rate')
-  const [kind, setKind] = useState<ChartKind>('bar')
+  const [kind, setKind] = useState<ChartKind>(library ? 'line' : 'bar')
   const [page, setPage] = useState(0)
   const [picked, setPicked] = useState<string[]>([])
   const [showFacts, setShowFacts] = useState(false)
@@ -153,6 +153,7 @@ function Explore({ settings, initialRegion, onEvidence, reset }: {
 
   const years = Array.from({ length: dataset.last_year - dataset.first_year + 1 }, (_, i) => i + dataset.first_year)
   const params = new URLSearchParams({ start_year: String(start), end_year: String(end), metric })
+  if (library) params.set('scope', 'library')
   if (region) params.set('region', region)
   if (kind !== 'stack') params.set('category', category)
   const { data, error, pending } = useApi<{ rows: Row[]; version: string }>('/metrics?' + params.toString())
@@ -179,7 +180,7 @@ function Explore({ settings, initialRegion, onEvidence, reset }: {
       <div className="chart-top"><div><h3>{label} {unit}</h3><p>{singleYearKind ? end : period}년 {kind === 'stack' ? '· 유형 7종 구성' : ''} · 단위 곳</p></div>
         {data && <a className="outline" href={'/api/exports/metrics.csv?' + params.toString()}><Download size={16} aria-hidden="true" /> CSV</a>}</div>
       <div className="chart-controls" role="group" aria-label="차트 종류">
-        {chartKeys.map(key => <button type="button" key={key} aria-pressed={kind === key} onClick={() => {
+        {chartKeys.filter(key => key !== (library ? 'stack' : 'area')).map(key => <button type="button" key={key} aria-pressed={kind === key} onClick={() => {
           setKind(key); setPage(0)
           if (key === 'change' && start === end) setStart(end === dataset.first_year ? end : end - 1)
           if (key === 'change' && start === end && end === dataset.first_year) setEnd(end + 1)
@@ -199,11 +200,11 @@ function Explore({ settings, initialRegion, onEvidence, reset }: {
         <span className="quiet" role="status">{picked.length} / 8개 선택</span>
         <button className="ghost" type="button" disabled={!picked.length} onClick={() => setPicked([])}>선택 해제</button>
         <button className="ghost" type="button" disabled={!picked.length} onClick={() => setShowFacts(true)}>팩트시트 보기</button>
-        {picked.length > 0 && <a className="outline"
+        {picked.length > 0 && !library && <a className="outline"
           href={'/newsroom?' + new URLSearchParams(picked.map(id => ['evidence_id', id])) + '#/editor/new'}>뉴스룸으로 보내기</a>}
       </div>
     </div>}
-    {showFacts && <FactSheetDialog ids={picked} close={() => setShowFacts(false)} />}
+    {showFacts && <FactSheetDialog ids={picked} close={() => setShowFacts(false)} library={library} />}
     {!!rows.length && <div className="table-card">
       <div className="table-heading"><h3>데이터와 출처</h3><span>{rows.length}개 관측 · 버전 {data?.version}</span></div>
       <div className="table-scroll" tabIndex={0} role="region" aria-label="문화시설 데이터 표">
@@ -237,8 +238,8 @@ function Drawer({ title, children, close }: { title: string; children: ReactNode
   </dialog>
 }
 
-function EvidenceDialog({ id, close }: { id: string; close: () => void }) {
-  const result = useApi<Evidence>('/evidence/' + encodeURIComponent(id))
+function EvidenceDialog({ id, close, library = false }: { id: string; close: () => void; library?: boolean }) {
+  const result = useApi<Evidence>('/evidence/' + encodeURIComponent(id) + (library ? '?scope=library' : ''))
   const data = result.data
   return <Drawer title="수치의 출처와 근거" close={close}>
     {result.pending && <p role="status">근거를 불러오는 중입니다.</p>}
@@ -257,8 +258,9 @@ function EvidenceDialog({ id, close }: { id: string; close: () => void }) {
   </Drawer>
 }
 
-function FactSheetDialog({ ids, close }: { ids: string[]; close: () => void }) {
+function FactSheetDialog({ ids, close, library }: { ids: string[]; close: () => void; library: boolean }) {
   const query = new URLSearchParams(ids.map(id => ['evidence_id', id]))
+  if (library) query.set('scope', 'library')
   const result = useApi<FactSheet>('/fact-sheets?' + query.toString())
   const sheet = result.data
   return <Drawer title="선택한 수치의 팩트시트" close={close}>
@@ -309,15 +311,26 @@ function ArticleDialog({ slug, close, onEvidence }: { slug: string; close: () =>
   </Drawer>
 }
 
-function AnalysisPane({ onEvidence }: { onEvidence: (id: string) => void }) {
-  const result = useApi<Filters>('/filters')
+function AnalysisPane({ onEvidence, library, showDatasets }: {
+  onEvidence: (id: string) => void; library: boolean; showDatasets: boolean
+}) {
+  const result = useApi<Filters>('/filters' + (library ? '?scope=library' : ''))
   const [reset, setReset] = useState(0)
   const desired = new URLSearchParams(window.location.search).get('region')
   const region = reset === 0 && result.data?.regions.some(item => item.code === desired) ? desired ?? '' : ''
   return <>
+    {showDatasets && <div className="fact-toolbar">
+      <div><strong>비교 자료</strong><p>{library
+        ? '공공도서관 시설·연도 기록 11,793건을 전국 17개 시·도와 10개년으로 집계했습니다. 각 총람 1월 1일 시설 수를 직전 12월 말 주민등록 인구와 비교합니다.'
+        : '문화시설 7유형의 공급 현황을 비교합니다. 10개년 장기 추세는 공공도서관 자료에서 확인할 수 있습니다.'}</p></div>
+      <nav className="fact-actions" aria-label="비교 자료 선택">
+        <a className={library ? 'outline' : 'primary'} href="/data-lab" aria-current={!library ? 'page' : undefined}>문화시설 7유형 · 2022~2026</a>
+        <a className={library ? 'primary' : 'outline'} href="/data-lab?scope=library" aria-current={library ? 'page' : undefined}>공공도서관 · 2017~2026</a>
+      </nav>
+    </div>}
     {result.pending && <p role="status">비교 데이터를 불러오는 중입니다.</p>}
     {result.error && <p className="message" role="alert">{result.error}</p>}
-    {result.data && <Explore key={reset} settings={result.data} initialRegion={region} onEvidence={onEvidence}
+    {result.data && <Explore key={reset} settings={result.data} initialRegion={region} onEvidence={onEvidence} library={library}
       reset={() => setReset(value => value + 1)} />}
   </>
 }
@@ -325,16 +338,18 @@ function AnalysisPane({ onEvidence }: { onEvidence: (id: string) => void }) {
 function PlatformPage({ path }: { path: string }) {
   const [evidence, setEvidence] = useState<string | null>(null)
   const newsroom = path === '/newsroom'
-  const ids = new URLSearchParams(window.location.search).getAll('evidence_id')
+  const query = new URLSearchParams(window.location.search)
+  const ids = query.getAll('evidence_id')
+  const library = path === '/data-lab' && query.get('scope') === 'library'
   function showEvidence(id: string) {
     if (!newsroom) recordEvent('source_open')
     setEvidence(id)
   }
-  const analysis = <AnalysisPane onEvidence={showEvidence} />
+  const analysis = <AnalysisPane onEvidence={showEvidence} library={library} showDatasets={path === '/data-lab'} />
   return <>
     {newsroom ? <Newsroom initialFacts={ids} onEvidence={showEvidence} analysis={analysis} /> :
       <PublicPage path={path} onEvidence={showEvidence} analysis={analysis} />}
-    {evidence && <EvidenceDialog id={evidence} close={() => setEvidence(null)} />}
+    {evidence && <EvidenceDialog id={evidence} close={() => setEvidence(null)} library={library} />}
   </>
 }
 

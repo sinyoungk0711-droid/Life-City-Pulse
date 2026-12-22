@@ -96,6 +96,9 @@ def prepare_database(admin, credentials):
         apply_sql(cursor, (ROOT / "db" / "004_newsroom.sql").read_text(encoding="utf-8"))
         apply_sql(cursor, (ROOT / "db" / "005_platform.sql").read_text(encoding="utf-8"))
         apply_sql(cursor, (ROOT / "db" / "006_p3_media.sql").read_text(encoding="utf-8"))
+        cursor.execute("SELECT 1 FROM dataset_version WHERE version=%s", ("public-library-2017-26",))
+        if cursor.fetchone() is None:
+            apply_sql(cursor, (ROOT / "db" / "007_library_history.sql").read_text(encoding="utf-8"))
         roles = (ROOT / "db" / "003_roles.sql").read_text(encoding="utf-8")
         for role, user in ACCOUNTS.items():
             account = f"'{user}'@'127.0.0.1'"

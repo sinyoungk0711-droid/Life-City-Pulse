@@ -20,7 +20,10 @@ type Source = { filename: string; publisher: string; source_url: string; sha256:
 type Year = { year: number; regions: number; observations: number }
 type Quality = { version: string; first_year: number; last_year: number; district_count: number; category_count: number; years: Year[]; gaps: number[] }
 type Run<T> = { id: number; state: 'completed' | 'needs_review'; dataset_version: string; result: T; actor: string; created_at: string }
-type AgentResult = { evidence_ids: string[]; steps: { name: string; detail: string }[]; statements: { evidence_id: string; text: string }[]; note: string }
+type AgentResult = {
+  evidence_ids: string[]; steps: { name: string; detail: string }[]; statements: { evidence_id: string; text: string }[]; note: string
+  storyboard?: { model: string; label: string; scenes: { start: number; end: number; narration: string; visual?: string; image_prompt?: string }[] }
+}
 type Work = { id: number; title: string; note: string; state: 'open' | 'done'; actor: string; updated_at: string }
 
 function time(value: string) {
@@ -98,25 +101,30 @@ function Ledger({ access }: Pick<Props, 'access'>) {
 
 function AgentRuns({ access, onEvidence, onNewDraft }: Pick<Props, 'access' | 'onEvidence' | 'onNewDraft'>) {
   const [ids, setIds] = useState('')
+  const [engine, setEngine] = useState<'rules' | 'openai'>('rules')
   const [revision, setRevision] = useState(0)
   const results = useLoad<Run<AgentResult>[]>('/workspace/agents', access.key, revision)
+  const capabilities = useLoad<{ openai: boolean }>('/workspace/agents/capabilities', access.key, 0)
   const action = useAction()
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const evidence_ids = [...new Set(ids.trim().split(/[\s,]+/).filter(Boolean))]
     await action.run(async () => {
       if (evidence_ids.length < 1 || evidence_ids.length > 8) throw new Error('근거 ID를 1~8개 입력하세요.')
-      const result = await platformRequest<Run<AgentResult>>('/workspace/agents', { key: access.key, method: 'POST', body: { evidence_ids } })
+      const result = await platformRequest<Run<AgentResult>>('/workspace/agents', { key: access.key, method: 'POST', body: { evidence_ids, engine } })
       setRevision(value => value + 1)
       return result.state === 'completed' ? '근거 처리 결과를 저장했습니다.' : '추가 확인이 필요한 작업을 저장했습니다.'
     })
   }
   return <>
-    <p className="work-notice">현재 실행 엔진은 규칙 기반입니다. 결합 점검과 팩트시트 재검산을 수행한 뒤 기사 수치 문장을 만듭니다.</p>
+    <p className="work-notice">팩트시트를 재검산해 기사 수치 문장을 만듭니다. OpenAI 연출안은 근거별 화면 연출과 이미지 프롬프트를 제안합니다. {capabilities.data && !capabilities.data.openai && 'OpenAI를 사용하려면 서버에서 키와 모델을 설정하세요.'}</p>
     {access.role !== 'admin' && <form className="work-card work-form" onSubmit={event => void submit(event)}>
       <h2>근거 분석 작업</h2>
-      <label>근거 ID (1~8개)<textarea required rows={3} value={ids} placeholder="CUL-2026-11-00" onChange={event => setIds(event.target.value)} /></label>
-      <button className="hero-button primary" disabled={action.busy}>근거 분석 실행</button>
+      <label>근거 ID (1~{engine === 'openai' ? 3 : 8}개)<textarea required rows={3} value={ids} placeholder="CUL-2026-11-00" onChange={event => setIds(event.target.value)} /></label>
+      <label>작업 <select value={engine} onChange={event => setEngine(event.target.value === 'openai' ? 'openai' : 'rules')}>
+        <option value="rules">근거 분석</option><option value="openai" disabled={!capabilities.data?.openai}>OpenAI 60초 영상 연출안</option>
+      </select></label>
+      <button className="hero-button primary" disabled={action.busy}>{engine === 'openai' ? 'AI 연출안 생성' : '근거 분석 실행'}</button>
     </form>}
     <ActionState {...action} /><RemoteState {...results} />
     {results.data?.length === 0 && <p>저장된 분석 작업이 없습니다.</p>}
@@ -128,6 +136,14 @@ function AgentRuns({ access, onEvidence, onNewDraft }: Pick<Props, 'access' | 'o
       {run.result.statements.map(block => <div className="work-fact" key={block.evidence_id}><p>{block.text}</p>
         <button className="link-button" type="button" onClick={() => onEvidence(block.evidence_id)}>{block.evidence_id} 출처 보기</button></div>)}
       {run.result.note && <p className="message">{run.result.note}</p>}
+      {run.result.storyboard && <section>
+        <h3>60초 영상 연출안</h3><p className="quiet">{run.result.storyboard.label} · 모델 {run.result.storyboard.model}</p>
+        <ol className="work-run-steps">{run.result.storyboard.scenes.map(scene => <li key={scene.start}>
+          <strong>{scene.start}~{scene.end}초</strong> {scene.narration}
+          {scene.visual && <p>화면 연출 · {scene.visual}</p>}
+          {scene.image_prompt && <p>합성 이미지 프롬프트 · {scene.image_prompt}</p>}
+        </li>)}</ol>
+      </section>}
       {run.state === 'completed' && access.role === 'reporter' &&
         <button className="link-button" type="button" onClick={() => onNewDraft(run.result.evidence_ids)}>이 근거로 기사 작성</button>}
     </article>)}

@@ -4,7 +4,7 @@ import json
 import logging
 import os
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.responses import FileResponse, JSONResponse
@@ -18,13 +18,21 @@ from .facts import FORMULA, LIMITATION, METRIC_COLUMNS, FactInvalid, FactUnavail
 
 app = FastAPI(
     title="Life City Pulse — 우리 동네 생활 관측소",
-    version="0.7.0",
+    version="0.8.0",
     description="Culture Gap 문화시설 지표, 팩트시트, 공개 기사와 로컬 뉴스룸 API.",
     responses={503: {"model": schemas.ErrorDetail, "description": "DB 또는 데이터셋 사용 불가"}},
 )
 log = logging.getLogger(__name__)
 Code = Annotated[str, Query(pattern=r"^\d{2}$", description="두 자리 코드 문자열")]
 Year = Annotated[int, Query(ge=1900, le=2200)]
+Scope = Literal["library"]
+LIBRARY_HISTORY = "public-library-2017-26"
+
+
+def selected_dataset(scope):
+    return LIBRARY_HISTORY if scope == "library" else current_dataset()
+
+
 FILTER_ERRORS = {422: {"model": schemas.FilterError, "description": "필터 형식 또는 데이터셋 연도 범위 오류"}}
 NOT_FOUND = {404: {"model": schemas.ErrorDetail, "description": "현재 데이터 버전에서 대상을 찾을 수 없음"}}
 CONFLICT = {409: {"model": schemas.ErrorDetail, "description": "근거나 검수 기록을 다시 확인해야 함"}}
@@ -36,9 +44,9 @@ def db_error(request, error):
     return JSONResponse(status_code=503, content={"detail": "데이터베이스에 연결할 수 없습니다."})
 
 
-def require_dataset(cursor):
+def require_dataset(cursor, scope=None):
     cursor.execute("SELECT version, first_year, last_year, title FROM dataset_version WHERE version=%s",
-                   (current_dataset(),))
+                   (selected_dataset(scope),))
     row = cursor.fetchone()
     if row is None:
         raise HTTPException(503, "문화시설 데이터 초기 적재가 필요합니다.")
@@ -57,8 +65,8 @@ def filters(cursor, version):
     return {"regions": regions, "categories": categories}
 
 
-def get_rows(cursor, start_year, end_year, region, category):
-    dataset = require_dataset(cursor)
+def get_rows(cursor, start_year, end_year, region, category, scope=None):
+    dataset = require_dataset(cursor, scope)
     start = start_year if start_year is not None else dataset["first_year"]
     end = end_year if end_year is not None else dataset["last_year"]
     if not dataset["first_year"] <= start <= end <= dataset["last_year"]:
@@ -94,17 +102,18 @@ def release():
 
 
 @app.get("/api/filters", response_model=schemas.Filters, summary="조회 가능한 시·도와 시설 유형")
-def available_filters():
+def available_filters(scope: Scope | None = None):
     with database() as cursor:
-        dataset = require_dataset(cursor)
+        dataset = require_dataset(cursor, scope)
         return {"dataset": dataset, **filters(cursor, dataset["version"])}
 
 
 @app.get("/api/metrics", response_model=schemas.Metrics, responses=FILTER_ERRORS, summary="시설 수와 인구 10만 명당 지표")
 def metrics(start_year: Year | None = None, end_year: Year | None = None,
-            region: Code | None = None, category: Code | None = None, metric: schemas.Metric = "rate"):
+            region: Code | None = None, category: Code | None = None, metric: schemas.Metric = "rate",
+            scope: Scope | None = None):
     with database() as cursor:
-        version, rows = get_rows(cursor, start_year, end_year, region, category)
+        version, rows = get_rows(cursor, start_year, end_year, region, category, scope)
     return {"version": version, "metric": metric, "rows": rows}
 
 
@@ -125,26 +134,29 @@ def metrics(start_year: Year | None = None, end_year: Year | None = None,
     },
 )
 def export_csv(start_year: Year | None = None, end_year: Year | None = None,
-               region: Code | None = None, category: Code | None = None, metric: schemas.Metric = "rate"):
+               region: Code | None = None, category: Code | None = None, metric: schemas.Metric = "rate",
+               scope: Scope | None = None):
     with database() as cursor:
-        version, rows = get_rows(cursor, start_year, end_year, region, category)
+        version, rows = get_rows(cursor, start_year, end_year, region, category, scope)
     output = io.StringIO(newline="")
     columns = [field.strip() for field in METRIC_COLUMNS.split(",")]
     writer = csv.DictWriter(output, fieldnames=["dataset_version", *columns])
     writer.writeheader()
     writer.writerows({"dataset_version": version, **r} for r in rows)
+    name = "public-library-history.csv" if scope else "culture-gap.csv"
     return Response(output.getvalue().encode("utf-8-sig"), media_type="text/csv",
-                    headers={"Content-Disposition": 'attachment; filename="culture-gap.csv"',
+                    headers={"Content-Disposition": f'attachment; filename="{name}"',
                              "X-Dataset-Version": version, "X-Selected-Metric": metric})
 
 
 @app.get("/api/evidence/{evidence_id}", response_model=schemas.Evidence, responses=NOT_FOUND, summary="분자·분모 및 출처 근거")
-def evidence(evidence_id: str):
+def evidence(evidence_id: str, scope: Scope | None = None):
+    version = selected_dataset(scope)
     with database() as cursor:
         cursor.execute(
             f"""SELECT {METRIC_COLUMNS},source_locations,facility_filename,population_filename,population_row
                  FROM culture_metrics WHERE dataset_version=%s AND evidence_id=%s""",
-            (current_dataset(), evidence_id))
+            (version, evidence_id))
         row = cursor.fetchone()
         if row is None:
             raise HTTPException(404, "근거를 찾을 수 없습니다.")
@@ -152,17 +164,18 @@ def evidence(evidence_id: str):
         cursor.execute(
             """SELECT filename,publisher,source_url,sha256,collected_at FROM source_file
                WHERE dataset_version=%s AND filename IN (%s,%s) ORDER BY filename""",
-            (current_dataset(), *filenames))
-        return {"row": row, "version": current_dataset(), "sources": cursor.fetchall(),
+            (version, *filenames))
+        return {"row": row, "version": version, "sources": cursor.fetchall(),
                 "locations": json.loads(row.pop("source_locations")),
                 "formula": FORMULA}
 
 
 @app.get("/api/fact-sheets", response_model=schemas.FactSheet, responses={**NOT_FOUND, **CONFLICT},
          summary="선택한 지표의 검산 결과와 원자료 위치")
-def fact_sheet(evidence_id: Annotated[list[schemas.EvidenceId], Query(min_length=1, max_length=8)]):
+def fact_sheet(evidence_id: Annotated[list[schemas.EvidenceId], Query(min_length=1, max_length=8)],
+               scope: Scope | None = None):
     with database() as cursor:
-        dataset = require_dataset(cursor)
+        dataset = require_dataset(cursor, scope)
         version = dataset["version"]
         try:
             facts = load_facts(cursor, version, evidence_id)

@@ -1,6 +1,7 @@
 """Run against a disposable MySQL seeded with 001 + 002 and a test writer."""
 import csv
 import io
+import json
 import os
 from uuid import uuid4
 
@@ -10,6 +11,7 @@ import pytest
 from life_story.api import app
 from life_story.db import database
 from life_story.editor import approve, create_draft, publish, review
+from life_story import storyboard
 
 pytestmark = pytest.mark.skipif(os.getenv("LS_RUN_MYSQL_TESTS") != "1",
                                   reason="Requires an isolated seeded MySQL test database")
@@ -24,6 +26,78 @@ def test_all_facts_are_available():
     response = client.get("/api/metrics")
     assert response.status_code == 200
     assert len(response.json()["rows"]) == 680
+
+
+def test_ten_year_library_scope_preserves_the_editorial_dataset():
+    params = {"scope": "library"}
+    filters = client.get("/api/filters", params=params).json()
+    assert (filters["dataset"]["first_year"], filters["dataset"]["last_year"]) == (2017, 2026)
+    assert len(filters["regions"]) == 17
+    assert [category["code"] for category in filters["categories"]] == ["01"]
+    data = client.get("/api/metrics", params=params).json()
+    assert data["version"] == "public-library-2017-26"
+    assert len(data["rows"]) == 170
+    assert sum(row["facility_count"] for row in data["rows"]) == 11793
+    assert {row["year"] for row in data["rows"]} == set(range(2017, 2027))
+
+    params.update(start_year=2017, end_year=2020, region="11", category="01")
+    matching = client.get("/api/metrics", params=params).json()["rows"]
+    assert len(matching) == 4
+    response = client.get("/api/exports/metrics.csv", params=params)
+    csv_rows = list(csv.DictReader(io.StringIO(response.content.decode("utf-8-sig"))))
+    assert response.headers["x-dataset-version"] == data["version"]
+    assert [row["evidence_id"] for row in csv_rows] == [row["evidence_id"] for row in matching]
+
+    identifier = matching[0]["evidence_id"]
+    assert client.get(f"/api/evidence/{identifier}").status_code == 404
+    evidence = client.get(f"/api/evidence/{identifier}", params={"scope": "library"}).json()
+    assert evidence["version"] == data["version"]
+    assert len(evidence["sources"]) == 2
+    sheet = client.get("/api/fact-sheets", params={"scope": "library", "evidence_id": identifier}).json()
+    assert sheet["facts"][0]["facility_date"] == "2017-01-01"
+    assert sheet["facts"][0]["population_date"] == "2016-12-31"
+    assert client.get("/api/metrics", params={"scope": "unknown"}).status_code == 422
+    assert client.get("/api/releases/current").json()["dataset"]["version"] != data["version"]
+
+
+@pytest.mark.parametrize("direction", ["시설 분포 그래프를 확대", "확인되지 않은 수치 99곳"])
+def test_openai_storyboard_only_uses_checked_narration(monkeypatch, direction):
+    path = "/api/workspace/agents"
+    identifier = "CUL-2026-50-00"
+    headers = {"Authorization": "Bearer " + os.environ["LS_REPORTER_TOKEN"]}
+    body = {"evidence_ids": [identifier], "engine": "openai"}
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    assert client.post(path, json=body).status_code == 401
+    assert client.get(path + "/capabilities", headers=headers).json() == {"openai": False}
+    assert client.post(path, json=body, headers=headers).status_code == 503
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("LS_OPENAI_MODEL", "test-model")
+
+    def fake_response(request, *, timeout):
+        payload = json.loads(request.data)
+        assert timeout == 35 and payload["store"] is False
+        assert payload["model"] == "test-model" and request.full_url.endswith("/v1/responses")
+        assert json.loads(payload["input"])[0]["id"] == identifier
+        generated = {identifier: {"visual": direction, "image_prompt": "도서관을 상징하는 그림"}}
+        result = {"status": "completed", "output": [{"type": "message", "content": [
+            {"type": "output_text", "text": json.dumps(generated)}]}]}
+        return io.BytesIO(json.dumps(result).encode("utf-8"))
+
+    monkeypatch.setattr(storyboard, "urlopen", fake_response)
+    assert client.get(path + "/capabilities", headers=headers).json() == {"openai": True}
+    response = client.post(path, json=body, headers=headers)
+    assert response.status_code == 201
+    run = response.json()
+    if direction.endswith("99곳"):
+        assert run["state"] == "needs_review" and "storyboard" not in run["result"]
+    else:
+        plan = run["result"]["storyboard"]
+        assert run["state"] == "completed" and plan["scenes"][-1]["end"] == 60
+        scene = plan["scenes"][1]
+        assert scene["evidence_id"] == identifier
+        assert "135곳" in scene["narration"] and "20.31곳" in scene["narration"]
+    assert client.get("/api/stories/culture-gap").status_code == 404
 
 
 def test_metric_and_source_reproduce_jeju():

@@ -1,6 +1,6 @@
 # Life City Pulse — 우리 동네 생활 관측소 | ERD
 
-**LS-PL-006 · v1.2 · 2026-12-21 · Story Lab**
+**LS-PL-006 · v1.3 · 2026-12-22 · Story Lab**
 
 공공데이터 · 지역경제 · 데이터 저널리즘
 
@@ -139,6 +139,8 @@ stateDiagram-v2
 | `AGENT_RUN`, `MEDIA_ASSET`, `RELEASE_ASSET` | P3 확장 설계 | Agent 실행 이력, 미디어 자산 및 채널별 발행 버전 |
 
 스키마 생성은 [001_schema.sql](../db/001_schema.sql), 공식 집계의 초기 적재는 [002_culture_gap.sql](../db/002_culture_gap.sql), 로컬 역할 부여는 [003_roles.sql](../db/003_roles.sql)을 사용한다.
+
+공공도서관의 `public-library-2017-26` 버전을 같은 테이블에 추가한다. `year`는 총람 기준 연도다. `source_file`에 시설 XLSX 10개와 주민등록 인구 CSV 10개의 원본 위치와 해시를 기록한다. `population_observation` 및 `facility_count`에는 각각 170행이 있으며, 기존 버전과 복합키로 구분한다. 원장 검산용 CSV는 도서관 시설·연도 기준 11,793행과 총람 원자료 행 번호를 제공한다. [007_library_history.sql](../db/007_library_history.sql) · [관측 데이터](../data/public_library_facility_years.csv)
 
 ### 뉴스룸 편집 데이터
 

@@ -12,7 +12,7 @@ use([BarChart, BoxplotChart, CustomChart, HeatmapChart, LineChart, ScatterChart,
 
 export const chartNames = {
   bar: '지역 비교', line: '연도별 추이', stack: '유형 구성', hist: '분포', box: '분포 요약',
-  scatter: '인구와 공급', heat: '지역·연도', change: '첫해·마지막 해',
+  scatter: '인구와 공급', heat: '지역·연도', change: '첫해·마지막 해', area: '기간별 영역 차트',
 } as const
 export type ChartKind = keyof typeof chartNames
 
@@ -41,6 +41,13 @@ function build(rows: Row[], metric: Metric, kind: ChartKind): EChartsCoreOption 
   const regions = regionsOf(rows)
 
   switch (kind) {
+    case 'area':
+      return { ...base, xAxis: cat(years), yAxis: axis, series: [{ name: '선택 지역 합산', type: 'line', areaStyle: {}, data: years.map(year => {
+        const selected = rows.filter(row => row.year === year)
+        const count = selected.reduce((sum, row) => sum + row.facility_count, 0)
+        const population = selected.reduce((sum, row) => sum + row.population, 0)
+        return metric === 'count' ? count : Number((count * 100000 / population).toFixed(8))
+      }) }] }
     case 'line':
       return { ...base, xAxis: cat(years), yAxis: axis, series: regions.map(region => ({
         name: region, type: 'line', data: years.map(year => {
