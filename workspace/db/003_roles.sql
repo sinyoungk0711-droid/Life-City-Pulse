@@ -19,3 +19,4 @@ GRANT SELECT ON life_story.facility_count TO 'life_story_editor'@'127.0.0.1';
 GRANT SELECT ON life_story.culture_metrics TO 'life_story_editor'@'127.0.0.1';
 GRANT SELECT,INSERT,UPDATE ON life_story.article_version TO 'life_story_editor'@'127.0.0.1';
 GRANT SELECT,INSERT,UPDATE ON life_story.article_verification TO 'life_story_editor'@'127.0.0.1';
+GRANT SELECT,INSERT,UPDATE ON life_story.article_workspace TO 'life_story_editor'@'127.0.0.1';

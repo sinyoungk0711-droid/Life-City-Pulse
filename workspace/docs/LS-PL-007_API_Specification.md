@@ -1,12 +1,12 @@
 # Life City Pulse — 우리 동네 생활 관측소 | API 명세서
 
-**LS-PL-007 · v1.2 · 2026-12-21 · Story Lab**
+**LS-PL-007 · v1.5 · 2026-12-22 · Story Lab**
 
 공공데이터 · 지역경제 · 데이터 저널리즘
 
 지역별 기후·교통·생활·물가 등 주요 생활 지표의 변화를 자동으로 분석하고 뉴스로 전달하는 서비스입니다. 첫 시연은 전국 17개 시·도의 문화시설 공급량을 비교하는 Culture Gap입니다.
 
-API 런타임 버전은 `0.2.0`이며 기본 주소는 `http://127.0.0.1:8000`이다. `/docs`에서 Swagger UI를, `/openapi.json`에서 실행 중인 계약을 확인한다. 저장소의 [OpenAPI JSON](openapi.json)은 [FastAPI 앱](../backend/life_story/api.py)에서 생성한 스냅샷이다.
+API 런타임 버전은 `0.5.0`이며 기본 주소는 `http://127.0.0.1:8000`이다. `/docs`에서 Swagger UI를, `/openapi.json`에서 실행 중인 계약을 확인한다. 저장소의 [OpenAPI JSON](openapi.json)은 [FastAPI 앱](../backend/life_story/api.py)에서 생성한 스냅샷이다.
 
 ## 1. 요청 공통 규칙
 
@@ -100,3 +100,25 @@ Invoke-WebRequest "$api/exports/metrics.csv?$query" -OutFile 'culture-gap.csv'
 | E03·E04·E05 뉴스룸 초안·승인·발행 | 로컬 `draft`, `review`, `approve`, `publish` 명령으로 실행한다. 운영용 인증·보류 판정·승인 해시·멱등키가 포함된 HTTP 계약은 후속 작업이다. |
 
 라우트나 모델을 변경하면 `workspace` 폴더에서 `python scripts/export_openapi.py`로 스냅샷을 갱신한다. `python scripts/export_openapi.py --check`는 저장한 명세를 현재 앱에서 생성한 결과와 대조한다.
+
+
+## 로컬 뉴스룸 API
+
+이 API는 `Authorization: Bearer <접속 키>` 헤더를 사용한다. 역할은 서버 설정의 키에 연결되고, 작성자 ID나 검수자 ID는 요청 본문에서 받지 않는다. 읽기 API와 뉴스룸에 별도 DB 계정을 적용할 수 있다.
+
+| 메서드 및 경로 | 접근 역할 | 동작 |
+| --- | --- | --- |
+| GET `/api/newsroom/session` | 작성자·편집자 | 접속 키와 역할 확인 |
+| GET `/api/newsroom/dashboard` | 작성자·편집자 | 기사 수, 서비스 지역 수, 최신 작업 기사와 최근 기사 상태 |
+| GET `/api/newsroom/versions` | 작성자·편집자 | 최근 50개 버전과 이전 목록 커서 반환. state로 필터 |
+| POST `/api/newsroom/versions` | 작성자 | `slug`, `title`, `evidence_ids`, `editorial`로 새 초안 저장, 201 |
+| GET `/api/newsroom/versions/{version_id}` | 작성자·편집자 | 근거 재검산, 기사 문장과 상태 조회 |
+| POST `/api/newsroom/versions/{version_id}/revisions` | 작성자 | 최신 버전에서 수정된 제목·근거·편집 원고를 별도 버전으로 생성, 201 |
+| POST `/api/newsroom/versions/{version_id}/factcheck` | 편집자 | `checked_evidence_ids`와 `copy_checked`로 팩트체크 기록, 204 |
+| POST·DELETE `/api/newsroom/versions/{version_id}/hold` | 편집자 | `reason`을 기록해 검수 보류 또는 보류 해제, 204 |
+| POST `/api/newsroom/versions/{version_id}/approve` | 편집자 | 팩트체크가 저장된 최신본 승인, 204 |
+| POST `/api/newsroom/versions/{version_id}/publish` | 편집자 | 승인본의 수치와 저장된 검수 기록을 재대조해 공개, 204 |
+
+키가 없거나 일치하지 않으면 401, 역할이 맞지 않으면 403을 반환한다. 최신 버전이나 승인 조건을 충족할 수 없는 상태에는 409를 반환한다. 공개 기사 조회에는 발행 상태의 버전만 포함된다.
+
+`editorial`은 `deck`, `body`, `caption`을 받는다. 공개 기사에는 승인된 스냅샷의 편집 원고가 제공된다. 이전 클라이언트는 편집 원고가 없는 기존 초안에 한해 승인 API 본문에 근거 체크 ID 목록을 보낼 수 있다.

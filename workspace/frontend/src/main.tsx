@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { ArrowRight, ChartNoAxesColumnIncreasing, ChevronRight, CircleDot, CircleHelp, Columns3, Download, ExternalLink, List, Search, X } from 'lucide-react'
 import { Chart, chartNames, type ChartKind } from './charts'
 import { get, number, type Article, type Evidence, type FactSheet, type Filters, type Metric, type Option, type Releases, type Row } from './data'
+import { Newsroom } from './newsroom'
 import './styles.css'
 
 const emptyRows: Row[] = []
@@ -37,10 +38,10 @@ function App() {
   const filters = useApi<Filters>('/filters')
   const releases = useApi<Releases>('/releases/current')
   const [evidence, setEvidence] = useState<string | null>(null)
-  const [story, setStory] = useState<string | null>(null)
+  const [story, setStory] = useState<string | null>(() => new URLSearchParams(window.location.search).get('article'))
   const [retry, setRetry] = useState(0)
   const [searchRegion, setSearchRegion] = useState('')
-  const [headerDialog, setHeaderDialog] = useState<'search' | 'newsroom' | null>(null)
+  const [headerDialog, setHeaderDialog] = useState<'search' | null>(null)
   const featured = releases.data?.articles.find(article => article.slug === 'culture-gap')
 
   function chooseRegion(code: string) {
@@ -63,13 +64,13 @@ function App() {
       </nav>
       <div className="mast-actions">
         <button className="mast-button icon-button" type="button" aria-label="검색" aria-haspopup="dialog" onClick={() => setHeaderDialog('search')}><Search size={18} aria-hidden="true" /></button>
-        <button className="mast-button" type="button" aria-haspopup="dialog" onClick={() => setHeaderDialog('newsroom')}>AI 뉴스룸</button>
+        <a className="mast-button" href="/newsroom">AI 뉴스룸</a>
       </div>
     </header>
     <main id="top">
       <div className="home-bar" id="culture">
         <nav aria-label="현재 위치"><a href="#report">탐사보도</a><span aria-hidden="true">/</span><a href="#culture">생활문화</a></nav>
-        <span>시연용 프로토타입</span>
+        <span>문화시설 데이터</span>
       </div>
       <section className="hero" aria-labelledby="hero-title">
         <div className="hero-content">
@@ -80,7 +81,7 @@ function App() {
               <a className="hero-button primary" href="#report">기사 읽기</a>}
             <a className="hero-button secondary" href="#explore">지역 비교</a>
           </div>
-          <p className="hero-note">전국 17개 시·도 · 생활문화 데이터 시연</p>
+          <p className="hero-note">전국 17개 시·도 · 생활문화 데이터</p>
         </div>
         <figure className="hero-image">
           <img src="/culture-library.jpg" width="1320" height="880" alt="은행나무 옆에 자리한 지역 공공도서관 예시" />
@@ -130,12 +131,12 @@ function App() {
         <div className="section-title">
           <p className="eyebrow">공공데이터 · 지역경제 · 데이터 저널리즘</p>
           <h2>우리 동네 생활 관측소</h2>
-          <p>지역별 기후·교통·생활·물가 등 주요 생활 지표의 변화를 자동으로 분석해 뉴스로 전달하는 것을 목표로 합니다. 첫 시연은 전국 17개 시·도의 문화시설 공급량을 비교하는 Culture Gap입니다.</p>
+          <p>지역별 기후·교통·생활·물가 등 주요 생활 지표의 변화를 자동으로 분석해 뉴스로 전달하는 것을 목표로 합니다. Culture Gap에서 전국 17개 시·도의 문화시설 공급량을 비교할 수 있습니다.</p>
         </div>
         <div className="service-grid">{services.map(([name, description], index) =>
           <article className={index === 0 ? 'service live' : 'service'} key={name}>
             <div><h3>{name}</h3><p>{description}</p></div>
-            {index === 0 ? <a href="#explore">시연 열기 <ArrowRight size={14} /></a> :
+            {index === 0 ? <a href="#explore">데이터랩 열기 <ArrowRight size={14} /></a> :
               <small>{index >= 6 ? '신규 제안' : '서비스 후보'}</small>}
           </article>)}
         </div>
@@ -144,14 +145,6 @@ function App() {
     <footer><span>Life City Pulse / Story Lab</span><span>공공데이터 · 지역경제 · 데이터 저널리즘</span></footer>
     {headerDialog === 'search' && <SearchDialog releases={releases.data} regions={filters.data?.regions ?? []}
       onRegion={chooseRegion} onStory={slug => { setHeaderDialog(null); setStory(slug) }} close={() => setHeaderDialog(null)} />}
-    {headerDialog === 'newsroom' && <Drawer title="AI 뉴스룸" close={() => setHeaderDialog(null)}>
-      <p>Culture Gap의 지표를 선택해 팩트시트를 만들고 공식 출처와 산식을 검산합니다.</p>
-      <p>기사 초안·검수·발행은 로컬 편집 CLI에서 진행합니다. 승인·발행된 기사에서는 카드뉴스 원고, 60초 영상 구성안, 뉴스레터 초안을 받을 수 있습니다.</p>
-      <div className="hero-actions">
-        <a className="hero-button primary" href="#explore" onClick={() => setHeaderDialog(null)}>근거 데이터 보기</a>
-        <a className="hero-button secondary" href="#report" onClick={() => setHeaderDialog(null)}>발행 기사 보기</a>
-      </div>
-    </Drawer>}
     {story && <ArticleDialog slug={story} close={() => setStory(null)} onEvidence={setEvidence} />}
     {evidence && <EvidenceDialog id={evidence} close={() => setEvidence(null)} />}
   </>
@@ -223,6 +216,8 @@ function Explore({ settings, initialRegion, onEvidence, reset }: {
         <span className="quiet" role="status">{picked.length} / 8개 선택</span>
         <button className="ghost" type="button" disabled={!picked.length} onClick={() => setPicked([])}>선택 해제</button>
         <button className="ghost" type="button" disabled={!picked.length} onClick={() => setShowFacts(true)}>팩트시트 보기</button>
+        {picked.length > 0 && <a className="outline"
+          href={'/newsroom?' + new URLSearchParams(picked.map(id => ['evidence_id', id])) + '#/editor/new'}>뉴스룸으로 보내기</a>}
       </div>
     </div>}
     {showFacts && <FactSheetDialog ids={picked} close={() => setShowFacts(false)} />}
@@ -337,8 +332,21 @@ function FactSheetDialog({ ids, close }: { ids: string[]; close: () => void }) {
 
 function ArticleDialog({ slug, close, onEvidence }: { slug: string; close: () => void; onEvidence: (id: string) => void }) {
   const result = useApi<Article>('/stories/' + encodeURIComponent(slug))
-  return <Drawer title={result.data?.title ?? '발행 기사'} close={close}>
+  function closeArticle() {
+    const url = new URL(window.location.href)
+    if (url.searchParams.has('article')) {
+      url.searchParams.delete('article')
+      window.history.replaceState(null, '', url)
+    }
+    close()
+  }
+  return <Drawer title={result.data?.title ?? '발행 기사'} close={closeArticle}>
     {result.pending && <p role="status">기사를 불러오는 중입니다.</p>}
+    {result.data?.editorial && <>
+      {result.data.editorial.deck && <p className="article-deck">{result.data.editorial.deck}</p>}
+      {result.data.editorial.body && <p className="article-copy">{result.data.editorial.body}</p>}
+      {result.data.editorial.caption && <p className="article-caption">{result.data.editorial.caption}</p>}
+    </>}
     {result.error && <p role="alert">{result.error}</p>}
     {result.data?.blocks.map((block, index) => <p key={index}>{block.text} <button className="link-button" type="button" onClick={() => onEvidence(block.evidence_id)}>근거 보기</button></p>)}
     {result.data?.exports_available && <div className="article-exports">
@@ -352,4 +360,15 @@ function ArticleDialog({ slug, close, onEvidence }: { slug: string; close: () =>
   </Drawer>
 }
 
-createRoot(document.getElementById('root')!).render(<App />)
+function NewsroomPage() {
+  const [evidence, setEvidence] = useState<string | null>(null)
+  const ids = new URLSearchParams(window.location.search).getAll('evidence_id')
+  return <>
+    <Newsroom initialFacts={ids} onEvidence={setEvidence} />
+    {evidence && <EvidenceDialog id={evidence} close={() => setEvidence(null)} />}
+  </>
+}
+
+const isNewsroom = window.location.pathname.replace(/\/$/, '') === '/newsroom'
+if (isNewsroom) document.title = 'AI 뉴스룸 | Life City Pulse'
+createRoot(document.getElementById('root')!).render(isNewsroom ? <NewsroomPage /> : <App />)

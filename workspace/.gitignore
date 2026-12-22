@@ -1,5 +1,6 @@
 # Local environments and credentials
 .env
+.local/
 .env.*
 !.env.example
 .venv/

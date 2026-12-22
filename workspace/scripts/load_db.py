@@ -23,7 +23,7 @@ def main():
         args.mysql, *credentials, "--protocol=tcp", "--host=" + args.host,
         "--port=" + str(args.port), "--default-character-set=utf8mb4", "--batch",
     ]
-    scripts = ["001_schema.sql", "002_culture_gap.sql"]
+    scripts = ["001_schema.sql", "002_culture_gap.sql", "004_newsroom.sql"]
     if args.roles:
         scripts.append("003_roles.sql")
     # Feed a single UTF-8 stream so mysql prompts for the password once.

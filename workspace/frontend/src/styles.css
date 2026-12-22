@@ -31,6 +31,7 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
 .public-nav a[aria-current="page"], .public-nav a:hover { color: var(--green); border-color: #448e7c; }
 .mast-actions { display: flex; align-items: center; justify-content: end; gap: 10px; }
 .mast-button { color: var(--ink); background: #fff; border: 1px solid var(--rule); border-radius: 5px; min-height: 44px; padding: 0 15px; font-size: .9rem; font-weight: 800; white-space: nowrap; }
+a.mast-button { display: inline-flex; align-items: center; text-decoration: none; }
 .icon-button { display: grid; place-items: center; width: 44px; padding: 0; }
 .mast-button:hover, .hero-button.secondary:hover { background: #f1f7f5; }
 
@@ -174,3 +175,7 @@ dialog details p { margin-top: 6px; font-size: .89rem; }
   .method-grid,.service-grid { grid-template-columns: 1fr; }
   footer { flex-direction: column; }
 }
+
+.article-deck { font-weight: 700; }
+.article-copy { white-space: pre-wrap; overflow-wrap: anywhere; }
+.article-caption { color: var(--muted); font-size: .88rem; }

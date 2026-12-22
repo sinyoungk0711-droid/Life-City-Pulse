@@ -154,3 +154,97 @@ def test_approval_blocks_changed_title_and_unverified_text():
     finally:
         with database(write=True) as cursor:
             cursor.execute("DELETE FROM article_version WHERE slug=%s", (slug,))
+
+def test_newsroom_authentication_and_web_publication(monkeypatch):
+    reporter = "test-reporter-key-for-isolated-database"
+    editor = "test-editor-key-for-isolated-database"
+    monkeypatch.setenv("LS_REPORTER_TOKEN", reporter)
+    monkeypatch.setenv("LS_EDITOR_TOKEN", editor)
+    expected = {"Authorization": f"Bearer {reporter}"}
+    review_key = {"Authorization": f"Bearer {editor}"}
+    path = "/api/newsroom/versions"
+    slug = "test-newsroom-" + uuid4().hex
+    ids = ["CUL-2026-50-00", "CUL-2026-11-00"]
+    payload = {"slug": slug, "title": "분리된 뉴스룸 검수 테스트", "evidence_ids": ids}
+    try:
+        assert client.get(path).status_code == 401
+        assert client.post(path, headers=review_key, json=payload).status_code == 403
+        session = client.get("/api/newsroom/session", headers=expected)
+        assert session.json() == {"role": "reporter"}
+        assert session.headers["cache-control"] == "no-store"
+        draft = client.post(path, headers=expected, json=payload)
+        assert draft.status_code == 201
+        article_id = draft.json()["id"]
+        detail = f"{path}/{article_id}"
+        assert client.get(detail).status_code == 401
+        assert client.get(f"/api/stories/{slug}").status_code == 404
+        version = client.get(detail, headers=review_key).json()
+        assert version["author"] == "reporter"
+        dashboard = client.get("/api/newsroom/dashboard", headers=review_key).json()
+        assert dashboard["region_count"] == 17
+        assert dashboard["article_count"] >= 1
+        assert dashboard["active"]["id"] == article_id
+        assert dashboard["active"]["evidence_count"] == len(ids)
+        assert [fact["evidence_id"] for fact in version["facts"]] == ids
+        assert client.get(path, headers=review_key).json()["rows"][0]["id"] == article_id
+        assert client.post(f"{detail}/publish", headers=review_key).status_code == 409
+        approval = {"checked_evidence_ids": ids}
+        assert client.post(f"{detail}/approve", headers=expected, json=approval).status_code == 403
+        assert client.post(f"{detail}/approve", headers=review_key, json={"checked_evidence_ids": ids[:1]}).status_code == 409
+        assert client.post(f"{detail}/approve", headers=review_key, json=approval).status_code == 204
+        assert client.get(detail, headers=expected).json()["reviewer"] == "editor"
+        assert client.get(f"/api/stories/{slug}").status_code == 404
+        assert client.post(f"{detail}/publish", headers=expected).status_code == 403
+        assert client.post(f"{detail}/publish", headers=review_key).status_code == 204
+        assert client.get(f"/api/stories/{slug}").json()["id"] == article_id
+    finally:
+        with database(write=True) as cursor:
+            cursor.execute("DELETE FROM article_version WHERE slug=%s", (slug,))
+
+
+
+def test_versioned_editorial_copy_factcheck_hold_and_release(monkeypatch):
+    reporter = {"Authorization": "Bearer test-reporter-key-for-content-review"}
+    editor = {"Authorization": "Bearer test-editor-key-for-content-review"}
+    monkeypatch.setenv("LS_REPORTER_TOKEN", reporter["Authorization"].split()[-1])
+    monkeypatch.setenv("LS_EDITOR_TOKEN", editor["Authorization"].split()[-1])
+    prefix = "/api/newsroom/versions"
+    slug = "test-editorial-" + uuid4().hex
+    payload = {
+        "slug": slug, "title": "검수 흐름", "evidence_ids": ["CUL-2026-50-00"],
+        "editorial": {"deck": "지역별 시설 공급량", "body": "시설 수와 이용 수준을 함께 점검합니다.", "caption": "분모는 주민등록 인구"},
+    }
+    checks = {"checked_evidence_ids": payload["evidence_ids"], "copy_checked": True}
+    try:
+        draft = client.post(prefix, headers=reporter, json=payload)
+        assert draft.status_code == 201
+        first = f"{prefix}/{draft.json()['id']}"
+        assert client.get(first, headers=editor).json()["editorial"] == payload["editorial"]
+        assert client.post(first + "/approve", headers=editor).status_code == 409
+        assert client.post(first + "/factcheck", headers=editor, json={**checks, "copy_checked": False}).status_code == 409
+        assert client.post(first + "/hold", headers=editor, json={"reason": "인구 기준일 재확인"}).status_code == 204
+        held = client.get(prefix, headers=editor, params={"state": "held"}).json()
+        assert held["rows"][0]["hold_reason"] == "인구 기준일 재확인"
+        assert client.post(first + "/factcheck", headers=editor, json=checks).status_code == 409
+        assert client.delete(first + "/hold", headers=editor).status_code == 204
+        assert client.post(first + "/factcheck", headers=editor, json=checks).status_code == 204
+        assert client.get(first, headers=editor).json()["factcheck_complete"]
+        assert client.post(first + "/approve", headers=editor).status_code == 204
+        assert client.post(first + "/publish", headers=editor).status_code == 204
+        assert client.get(f"/api/stories/{slug}").json()["editorial"] == payload["editorial"]
+
+        changed = {**payload, "editorial": {**payload["editorial"], "body": "새 버전에만 저장된 기사 본문입니다."}}
+        revision = client.post(first + "/revisions", headers=reporter, json=changed)
+        assert revision.status_code == 201
+        second = f"{prefix}/{revision.json()['id']}"
+        assert not client.get(second, headers=editor).json()["factcheck_complete"]
+        assert not client.get(first, headers=editor).json()["is_latest"]
+        assert client.post(first + "/revisions", headers=reporter, json=changed).status_code == 409
+        assert client.get(f"/api/stories/{slug}").json()["editorial"] == payload["editorial"]
+        assert client.post(second + "/factcheck", headers=editor, json=checks).status_code == 204
+        assert client.post(second + "/approve", headers=editor).status_code == 204
+        assert client.post(second + "/publish", headers=editor).status_code == 204
+        assert client.get(f"/api/stories/{slug}").json()["editorial"] == changed["editorial"]
+    finally:
+        with database(write=True) as cursor:
+            cursor.execute("DELETE FROM article_version WHERE slug=%s", (slug,))

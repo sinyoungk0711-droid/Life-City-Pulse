@@ -25,7 +25,9 @@ export type Evidence = {
   sources: Array<{ filename: string; publisher: string; source_url: string; sha256: string }>
 }
 export type Releases = { articles: Array<{ slug: string; title: string }> }
+export type ArticleCopy = { deck: string; body: string; caption: string }
 export type Article = {
+  editorial: ArticleCopy | null
   id: number
   title: string
   exports_available: boolean

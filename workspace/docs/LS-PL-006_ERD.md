@@ -139,3 +139,7 @@ stateDiagram-v2
 | `AGENT_RUN`, `MEDIA_ASSET`, `RELEASE_ASSET` | P3 확장 설계 | Agent 실행 이력, 미디어 자산 및 채널별 발행 버전 |
 
 스키마 생성은 [001_schema.sql](../db/001_schema.sql), 공식 집계의 초기 적재는 [002_culture_gap.sql](../db/002_culture_gap.sql), 로컬 역할 부여는 [003_roles.sql](../db/003_roles.sql)을 사용한다.
+
+### 뉴스룸 편집 데이터
+
+`article_workspace.article_version_id`는 기사 버전과 1대1로 연결된다. `deck`, `body`, `caption`은 해당 버전의 편집 원고다. `hold_reason`은 검수 보류 사유를, `checked_manifest`, `checked_by`, `checked_at`은 팩트체크 당시 원고와 근거를 기록한다. 보류 시 팩트체크 기록을 초기화하고, 수정 시 새 기사 버전을 만든다. 승인 시점의 스냅샷은 기존 `article_verification`에 유지한다. [004_newsroom.sql](../db/004_newsroom.sql)

@@ -7,19 +7,19 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Query, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pymysql.err import Error as DatabaseError
 
-from . import schemas
+from . import newsroom, schemas
 from .content import render_asset
 from .db import current_dataset, database
 from .facts import FORMULA, LIMITATION, METRIC_COLUMNS, FactInvalid, FactUnavailable, load_facts
 
 app = FastAPI(
     title="Life City Pulse — 우리 동네 생활 관측소",
-    version="0.2.0",
-    description="Culture Gap 문화시설 지표, 팩트시트, 발행 기사와 파생 원고 조회 API.",
+    version="0.5.0",
+    description="Culture Gap 문화시설 지표, 팩트시트, 공개 기사와 로컬 뉴스룸 API.",
     responses={503: {"model": schemas.ErrorDetail, "description": "DB 또는 데이터셋 사용 불가"}},
 )
 log = logging.getLogger(__name__)
@@ -206,7 +206,10 @@ def published_article(slug: str):
 @app.get("/api/stories/{slug}", response_model=schemas.Article, responses=NOT_FOUND, summary="현재 공개 기사")
 def article(slug: str):
     row, manifest = published_article(slug)
-    return {**row, "exports_available": manifest is not None}
+    return {
+        **row, "editorial": manifest.get("editorial") if manifest is not None else None,
+        "exports_available": manifest is not None,
+    }
 
 
 @app.get(
@@ -243,9 +246,16 @@ def article_export(slug: str, kind: schemas.AssetKind, article_version: Annotate
     )
 
 
+app.include_router(newsroom.router)
+
+
 # The built single-page client can share the API's localhost origin.
 if os.environ.get("LS_SERVE_WEB") == "1":
     frontend = Path(__file__).resolve().parents[2] / "frontend" / "dist"
     if not (frontend / "index.html").is_file():
         raise RuntimeError("Build the frontend with npm run build before setting LS_SERVE_WEB=1.")
+    @app.get("/newsroom", include_in_schema=False)
+    def newsroom_frontend():
+        return FileResponse(frontend / "index.html", headers={"Cache-Control": "no-cache"})
+
     app.mount("/", StaticFiles(directory=frontend, html=True), name="frontend")

@@ -117,10 +117,17 @@ class ArticleBlock(BaseModel):
     text: str
 
 
+class EditorialCopy(BaseModel):
+    deck: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] = ""
+    body: Annotated[str, StringConstraints(strip_whitespace=True, max_length=12000)] = ""
+    caption: Annotated[str, StringConstraints(strip_whitespace=True, max_length=240)] = ""
+
+
 class Article(ArticleSummary):
     id: int
     dataset_version: str
     blocks: list[ArticleBlock]
+    editorial: EditorialCopy | None = None
     exports_available: bool
     published_at: Annotated[datetime, WithJsonSchema({
         "type": "string",
