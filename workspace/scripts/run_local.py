@@ -40,6 +40,17 @@ def load_credentials():
     return credentials
 
 
+def load_admin_token():
+    path = LOCAL / "admin-key.txt"
+    if not path.is_file():
+        try:
+            with path.open("x", encoding="ascii") as output:
+                output.write(secrets.token_urlsafe(32))
+        except FileExistsError:
+            pass
+    return path.read_text(encoding="ascii").strip()
+
+
 def require_free_port(port):
     with socket.socket() as probe:
         if probe.connect_ex(("127.0.0.1", port)) == 0:
@@ -83,6 +94,8 @@ def prepare_database(admin, credentials):
         if not version_exists:
             apply_sql(cursor, (ROOT / "db" / "002_culture_gap.sql").read_text(encoding="utf-8"))
         apply_sql(cursor, (ROOT / "db" / "004_newsroom.sql").read_text(encoding="utf-8"))
+        apply_sql(cursor, (ROOT / "db" / "005_platform.sql").read_text(encoding="utf-8"))
+        apply_sql(cursor, (ROOT / "db" / "006_p3_media.sql").read_text(encoding="utf-8"))
         roles = (ROOT / "db" / "003_roles.sql").read_text(encoding="utf-8")
         for role, user in ACCOUNTS.items():
             account = f"'{user}'@'127.0.0.1'"
@@ -128,6 +141,7 @@ def run(args, credentials):
                 "LS_DB_READ_USER": ACCOUNTS["reader"], "LS_DB_READ_PASSWORD": credentials["reader"],
                 "LS_DB_WRITE_USER": ACCOUNTS["writer"], "LS_DB_WRITE_PASSWORD": credentials["writer"],
                 "LS_REPORTER_TOKEN": credentials["reporter_token"], "LS_EDITOR_TOKEN": credentials["editor_token"],
+                "LS_ADMIN_TOKEN": load_admin_token(),
                 "LS_SERVE_WEB": "1", "LS_DATASET_VERSION": "721f0d724030",
             }
             print(f"Life City Pulse http://127.0.0.1:{args.port}/", flush=True)
@@ -157,13 +171,14 @@ def main():
     parser.add_argument("--mysqld", type=Path, default=DEFAULT_MYSQL)
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--mysql-port", type=int, default=8337)
-    parser.add_argument("--access", action="store_true", help="Show the two local newsroom keys")
+    parser.add_argument("--access", action="store_true", help="Show the local newsroom access keys")
     args = parser.parse_args()
     try:
         credentials = load_credentials()
         if args.access:
             print("작성자 키:", credentials["reporter_token"])
             print("편집자 키:", credentials["editor_token"])
+            print("관리자 키:", load_admin_token())
             return 0
         return run(args, credentials)
     except KeyboardInterrupt:

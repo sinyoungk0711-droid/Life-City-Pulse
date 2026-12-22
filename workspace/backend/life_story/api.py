@@ -11,14 +11,14 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pymysql.err import Error as DatabaseError
 
-from . import newsroom, schemas
+from . import accounts, newsroom, operations, p3_media, schemas
 from .content import render_asset
 from .db import current_dataset, database
 from .facts import FORMULA, LIMITATION, METRIC_COLUMNS, FactInvalid, FactUnavailable, load_facts
 
 app = FastAPI(
     title="Life City Pulse — 우리 동네 생활 관측소",
-    version="0.5.0",
+    version="0.7.0",
     description="Culture Gap 문화시설 지표, 팩트시트, 공개 기사와 로컬 뉴스룸 API.",
     responses={503: {"model": schemas.ErrorDetail, "description": "DB 또는 데이터셋 사용 불가"}},
 )
@@ -203,13 +203,39 @@ def published_article(slug: str):
     return row, manifest
 
 
+def bound_p3_bundle(article, manifest):
+    if manifest is None or article["dataset_version"] != p3_media.DATASET:
+        return None
+    bundle = p3_media.checked_bundle()
+    if bundle is None:
+        return None
+    with database() as cursor:
+        cursor.execute(
+            "SELECT 1 FROM public_media_review WHERE article_version_id=%s AND bundle_sha=%s",
+            (article["id"], p3_media.BUNDLE_SHA),
+        )
+        return bundle if cursor.fetchone() else None
+
+
 @app.get("/api/stories/{slug}", response_model=schemas.Article, responses=NOT_FOUND, summary="현재 공개 기사")
 def article(slug: str):
     row, manifest = published_article(slug)
     return {
         **row, "editorial": manifest.get("editorial") if manifest is not None else None,
         "exports_available": manifest is not None,
+        "p3_media_available": bound_p3_bundle(row, manifest) is not None,
     }
+
+
+@app.get("/api/stories/{slug}/media/{kind}", response_class=FileResponse, summary="승인·발행본의 P3 영상·저널")
+def story_media(slug: str, kind: newsroom.MediaKind, article_version: Annotated[int, Query(gt=0)]):
+    row, manifest = published_article(slug)
+    if row["id"] != article_version or (bundle := bound_p3_bundle(row, manifest)) is None:
+        raise HTTPException(404, "이 공개 버전에 검수된 P3 영상·저널이 없습니다.")
+    path, media = bundle.locate(kind)
+    return FileResponse(path, media_type=media, headers={
+        "Cache-Control": "no-cache", "X-Dataset-Version": row["dataset_version"], "X-Article-Version": str(row["id"]),
+    })
 
 
 @app.get(
@@ -247,6 +273,8 @@ def article_export(slug: str, kind: schemas.AssetKind, article_version: Annotate
 
 
 app.include_router(newsroom.router)
+app.include_router(accounts.router)
+app.include_router(operations.router)
 
 
 # The built single-page client can share the API's localhost origin.
@@ -254,8 +282,10 @@ if os.environ.get("LS_SERVE_WEB") == "1":
     frontend = Path(__file__).resolve().parents[2] / "frontend" / "dist"
     if not (frontend / "index.html").is_file():
         raise RuntimeError("Build the frontend with npm run build before setting LS_SERVE_WEB=1.")
-    @app.get("/newsroom", include_in_schema=False)
-    def newsroom_frontend():
+    def web_frontend():
         return FileResponse(frontend / "index.html", headers={"Cache-Control": "no-cache"})
+
+    for page in ("/newsroom", "/category", "/article", "/investigations", "/data-lab", "/search", "/login", "/signup", "/screens"):
+        app.add_api_route(page, web_frontend, include_in_schema=False)
 
     app.mount("/", StaticFiles(directory=frontend, html=True), name="frontend")

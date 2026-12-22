@@ -248,3 +248,133 @@ def test_versioned_editorial_copy_factcheck_hold_and_release(monkeypatch):
     finally:
         with database(write=True) as cursor:
             cursor.execute("DELETE FROM article_version WHERE slug=%s", (slug,))
+
+
+
+def test_reader_session_and_admin_registration_control(monkeypatch):
+    key = "local-test-admin-credentials-only"
+    monkeypatch.setenv("LS_REPORTER_TOKEN", "local-test-reporter-credentials-only")
+    monkeypatch.setenv("LS_EDITOR_TOKEN", "local-test-editor-credentials-only")
+    monkeypatch.setenv("LS_ADMIN_TOKEN", key)
+    username = "qa_" + uuid4().hex[:12]
+    signup = {"username": username, "password": "a-local-test-password-2026", "display_name": "검수용 독자"}
+    auth = {"Authorization": "Bearer " + key}
+    settings = "/api/workspace/admin/settings"
+    with TestClient(app) as reader:
+        assert reader.get("/api/account/session").json() is None
+        assert reader.put(settings, json={"registration_open": False}).status_code == 401
+        try:
+            assert reader.put(settings, headers=auth, json={"registration_open": False}).status_code == 200
+            assert reader.post("/api/account/signup", json=signup).status_code == 403
+            assert reader.put(settings, headers=auth, json={"registration_open": True}).status_code == 200
+            created = reader.post("/api/account/signup", json=signup)
+            assert created.status_code == 201
+            assert created.json() == {"username": username, "display_name": "검수용 독자"}
+            assert reader.post("/api/account/signup", json=signup).status_code == 409
+            assert reader.post("/api/account/login", json={"username": username, "password": "wrong-passw0rd"}).status_code == 401
+            login = reader.post("/api/account/login", json=signup)
+            assert login.status_code == 200
+            assert "HttpOnly" in login.headers["set-cookie"]
+            assert reader.get("/api/account/session").json() == created.json()
+            assert reader.get("/api/workspace/admin/audit").status_code == 401
+            assert reader.post("/api/account/logout").status_code == 204
+            assert reader.get("/api/account/session").json() is None
+        finally:
+            with database(write=True) as cursor:
+                cursor.execute("DELETE FROM reader_account WHERE username=%s", (username,))
+
+
+def test_platform_operations_persist_and_respect_roles(monkeypatch):
+    tokens = {role: "test-platform-" + role + "-credentials-2026" for role in ("admin", "reporter", "editor")}
+    for role, token in tokens.items():
+        monkeypatch.setenv("LS_" + role.upper() + "_TOKEN", token)
+    reporter = {"Authorization": "Bearer " + tokens["reporter"]}
+    admin = {"Authorization": "Bearer " + tokens["admin"]}
+    base = "/api/workspace"
+
+    ledger = client.get(base + "/ledger", headers=reporter)
+    assert ledger.status_code == 200
+    assert len(ledger.json()["sources"]) == 10
+    assert sum(row["observations"] for row in ledger.json()["quality"]["years"]) == 680
+    assert client.post(base + "/ledger/validate", headers=reporter).json()["state"] == "completed"
+
+    checked = {"evidence_ids": ["CUL-2026-50-00"]}
+    run = client.post(base + "/agents", headers=reporter, json=checked)
+    assert run.status_code == 201 and run.json()["state"] == "completed"
+    assert "20.31곳" in run.json()["result"]["statements"][0]["text"]
+    missing = client.post(base + "/agents", headers=reporter, json={"evidence_ids": ["CUL-2026-99-00"]})
+    assert missing.status_code == 201 and missing.json()["state"] == "needs_review"
+    assert client.get(base + "/agents", headers=reporter).json()[0]["id"] == missing.json()["id"]
+    assert client.get(base + "/admin/usage", headers=reporter).status_code == 403
+    usage = client.get(base + "/admin/usage", headers=admin).json()
+    assert usage["runs"] >= 2 and usage["needs_review"] >= 1
+
+    knowledge = client.get(base + "/knowledge", headers=reporter, params={"q": "CUL-2026-50-00"}).json()
+    assert knowledge["facts"][0]["region"] == "제주"
+    for kind in ("research", "business"):
+        path = base + "/items/" + kind
+        payload = {"title": "검수 주제", "note": "공식 근거와 수치를 확인합니다."}
+        created = client.post(path, headers=reporter, json=payload)
+        assert created.status_code == 201
+        item_id = created.json()["id"]
+        updated = client.put(f"{path}/{item_id}", headers=reporter, json={**payload, "state": "done"})
+        assert updated.status_code == 200
+        assert client.get(path, headers=reporter).json()[0]["state"] == "done"
+    assert client.post(base + "/activity", json={"event": "article_read"}).status_code == 204
+    assert any(row["event"] == "article_read" and row["total"] >= 1
+               for row in client.get(base + "/marketing", headers=reporter).json())
+    assert any(entry["action"] == "run_agent" and entry["subject"] == str(run.json()["id"])
+               for entry in client.get(base + "/admin/audit", headers=admin).json())
+
+
+
+def test_p3_video_and_journal_require_review_and_the_matching_published_version(monkeypatch):
+    from life_story.p3_media import checked_bundle
+    if checked_bundle() is None:
+        pytest.skip("Prepare the existing P3 video/journal package before the media acceptance test")
+
+    reporter_key = "p3-qa-reporter-roles-only-2026"
+    editor_key = "p3-qa-editor-roles-only-2026"
+    monkeypatch.setenv("LS_REPORTER_TOKEN", reporter_key)
+    monkeypatch.setenv("LS_EDITOR_TOKEN", editor_key)
+    reporter = {"Authorization": "Bearer " + reporter_key}
+    editor = {"Authorization": "Bearer " + editor_key}
+    slug = "test-p3-" + uuid4().hex
+    base = "/api/newsroom/versions"
+    ids = ["CUL-2026-50-00", "CUL-2026-28-00", "CUL-2026-41-00"]
+    story = f"/api/stories/{slug}"
+    try:
+        draft = client.post(base, headers=reporter, json={"slug": slug, "title": "P3 미디어 검수", "evidence_ids": ids})
+        assert draft.status_code == 201
+        version = draft.json()["id"]
+        route = f"{base}/{version}"
+        params = {"article_version": version}
+        assert client.get("/api/newsroom/p3-media/video").status_code == 401
+        assert client.get("/api/newsroom/p3-media/video", headers={**editor, "Range": "bytes=0-19"}).status_code == 206
+        assert client.post(f"{route}/p3-media", headers=editor, json={"checked": True}).status_code == 409
+        assert client.post(f"{route}/factcheck", headers=editor, json={"checked_evidence_ids": ids}).status_code == 204
+        assert client.post(f"{route}/approve", headers=editor).status_code == 204
+        assert client.post(f"{route}/p3-media", headers=reporter, json={"checked": True}).status_code == 403
+        assert client.post(f"{route}/p3-media", headers=editor, json={"checked": False}).status_code == 422
+        media_review = client.post(f"{route}/p3-media", headers=editor, json={"checked": True})
+        assert media_review.status_code == 204, media_review.json()
+        assert client.get(f"{story}/media/video", params=params).status_code == 404
+        assert client.post(f"{route}/publish", headers=editor).status_code == 204
+        assert client.get(story).json()["p3_media_available"]
+        mp4 = client.get(f"{story}/media/video", params=params, headers={"Range": "bytes=0-21"})
+        assert mp4.status_code == 206 and b"ftyp" in mp4.content
+        pdf = client.get(f"{story}/media/journal", params=params)
+        assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF-")
+        second = client.post(f"{route}/revisions", headers=reporter, json={
+            "slug": slug, "title": "새 P3 편집본", "evidence_ids": ids,
+        })
+        next_id = second.json()["id"]
+        next_route = f"{base}/{next_id}"
+        assert client.post(f"{next_route}/factcheck", headers=editor, json={"checked_evidence_ids": ids}).status_code == 204
+        assert client.post(f"{next_route}/approve", headers=editor).status_code == 204
+        assert client.post(f"{next_route}/publish", headers=editor).status_code == 204
+        assert not client.get(story).json()["p3_media_available"]
+        assert client.get(f"{story}/media/journal", params=params).status_code == 404
+    finally:
+        with database(write=True) as cursor:
+            cursor.execute("DELETE FROM article_version WHERE slug=%s", (slug,))

@@ -1,18 +1,23 @@
 """Authenticated local workflow for creating, verifying and publishing stored articles."""
 from datetime import datetime
+import json
 import os
 from secrets import compare_digest
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
+from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, StringConstraints
 
-from . import editor
+from . import editor, p3_media
+from .activity import audit
+from .db import database
 from .schemas import ArticleBlock, EditorialCopy, EvidenceId, FactRecord
 
 
-Role = Literal["reporter", "editor"]
+Role = Literal["reporter", "editor", "admin"]
+MediaKind = Literal["video", "journal", "poster"]
 State = Literal["draft", "approved", "published", "superseded"]
 VersionId = Annotated[int, Path(gt=0)]
 EvidenceIds = Annotated[list[EvidenceId], Field(min_length=1, max_length=8)]
@@ -43,6 +48,16 @@ class FactcheckInput(ApprovalInput):
 
 class HoldInput(BaseModel):
     reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+
+
+class P3Bundle(BaseModel):
+    available: bool
+    dataset_version: str
+    required_evidence: list[EvidenceId]
+
+
+class MediaReview(BaseModel):
+    checked: Literal[True]
 
 
 class VersionCreated(BaseModel):
@@ -110,6 +125,7 @@ class Review(BaseModel):
     checked_by: str | None
     checked_at: datetime | None
     factcheck_complete: bool
+    p3_media_reviewed_at: datetime | None
     is_latest: bool
 
 
@@ -120,6 +136,7 @@ def access_role(
     response.headers["Cache-Control"] = "no-store"
     reporter = os.environ.get("LS_REPORTER_TOKEN", "")
     verifier = os.environ.get("LS_EDITOR_TOKEN", "")
+    admin = os.environ.get("LS_ADMIN_TOKEN", "")
     if min(len(reporter), len(verifier)) < 24 or reporter == verifier:
         raise HTTPException(503, "로컬 뉴스룸 접속 키를 먼저 설정하세요.")
     if auth is not None:
@@ -128,6 +145,8 @@ def access_role(
             return "reporter"
         if compare_digest(token, verifier.encode("utf-8")):
             return "editor"
+        if len(admin) >= 24 and admin not in {reporter, verifier} and compare_digest(token, admin.encode("utf-8")):
+            return "admin"
     raise HTTPException(401, "뉴스룸 접속 키를 확인하세요.", headers={"WWW-Authenticate": "Bearer"})
 
 
@@ -147,6 +166,21 @@ def session(role: Access) -> Session:
 @router.get("/dashboard", response_model=Dashboard, summary="뉴스룸 요약과 최근 기사 활동")
 def dashboard(role: Access):
     return editor.dashboard()
+
+
+@router.get("/p3-media", response_model=P3Bundle, summary="P3 영상·저널의 비공개 검토 상태")
+def p3_media_state(role: Access):
+    return {"available": p3_media.checked_bundle() is not None, "dataset_version": p3_media.DATASET,
+            "required_evidence": sorted(p3_media.EVIDENCE)}
+
+
+@router.get("/p3-media/{kind}", response_class=FileResponse, summary="편집용 P3 영상·저널 미리보기")
+def p3_media_preview(kind: MediaKind, role: Access):
+    bundle = p3_media.checked_bundle()
+    if bundle is None:
+        raise HTTPException(404, "검토용 P3 영상·저널을 확인할 수 없습니다.")
+    path, media = bundle.locate(kind)
+    return FileResponse(path, media_type=media, headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("/versions", response_model=VersionList, summary="뉴스룸 기사 버전 목록")
@@ -199,7 +233,7 @@ def check_version(version_id: VersionId, body: FactcheckInput, role: Access):
 def hold_version(version_id: VersionId, body: HoldInput, role: Access):
     require_role(role, "editor")
     try:
-        editor.set_hold(version_id, body.reason)
+        editor.set_hold(version_id, body.reason, role)
     except ValueError as error:
         raise HTTPException(409, str(error)) from error
 
@@ -208,7 +242,7 @@ def hold_version(version_id: VersionId, body: HoldInput, role: Access):
 def release_hold(version_id: VersionId, role: Access):
     require_role(role, "editor")
     try:
-        editor.set_hold(version_id, None)
+        editor.set_hold(version_id, None, role)
     except ValueError as error:
         raise HTTPException(409, str(error)) from error
 
@@ -225,10 +259,37 @@ def approve_version(version_id: VersionId, role: Access, body: ApprovalInput | N
         raise HTTPException(409, str(error)) from error
 
 
+@router.post("/versions/{version_id}/p3-media", status_code=204, summary="현재 승인본에 P3 미디어 검수 기록")
+def approve_p3_media(version_id: VersionId, body: MediaReview, role: Access):
+    require_role(role, "editor")
+    bundle = p3_media.checked_bundle()
+    if bundle is None:
+        raise HTTPException(404, "검토용 P3 영상·저널을 준비하세요.")
+    try:
+        with database(write=True) as cursor:
+            article = editor.latest_for_update(cursor, version_id)
+            if article["state"] != "approved" or article["dataset_version"] != p3_media.DATASET:
+                raise ValueError("같은 자료 버전의 최신 편집 승인본을 선택하세요.")
+            evidence = {block["evidence_id"] for block in json.loads(article["blocks"])}
+            if not p3_media.EVIDENCE <= evidence:
+                raise ValueError("기사에 경기·제주·인천의 P3 비교 근거를 포함하세요.")
+            p3_media.compare_snapshot(cursor, bundle)
+            cursor.execute(
+                """INSERT INTO article_media_review (article_version_id,bundle_sha,reviewer,reviewed_at)
+                   VALUES (%s,%s,%s,UTC_TIMESTAMP(6)) AS incoming
+                   ON DUPLICATE KEY UPDATE bundle_sha=incoming.bundle_sha,
+                       reviewer=incoming.reviewer, reviewed_at=incoming.reviewed_at""",
+                (version_id, p3_media.BUNDLE_SHA, role),
+            )
+            audit(cursor, role, "approve_p3_media", version_id)
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+
+
 @router.post("/versions/{version_id}/publish", status_code=204, summary="현재 승인본 공개")
 def publish_version(version_id: VersionId, role: Access):
     require_role(role, "editor")
     try:
-        editor.publish(version_id)
+        editor.publish(version_id, actor=role)
     except ValueError as error:
         raise HTTPException(409, str(error)) from error

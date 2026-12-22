@@ -20,3 +20,15 @@ GRANT SELECT ON life_story.culture_metrics TO 'life_story_editor'@'127.0.0.1';
 GRANT SELECT,INSERT,UPDATE ON life_story.article_version TO 'life_story_editor'@'127.0.0.1';
 GRANT SELECT,INSERT,UPDATE ON life_story.article_verification TO 'life_story_editor'@'127.0.0.1';
 GRANT SELECT,INSERT,UPDATE ON life_story.article_workspace TO 'life_story_editor'@'127.0.0.1';
+
+GRANT SELECT ON life_story.dataset_version TO 'life_story_editor'@'127.0.0.1';
+GRANT SELECT ON life_story.source_file TO 'life_story_editor'@'127.0.0.1';
+GRANT SELECT,INSERT ON life_story.reader_account TO 'life_story_editor'@'127.0.0.1';
+GRANT SELECT,INSERT,DELETE ON life_story.reader_session TO 'life_story_editor'@'127.0.0.1';
+GRANT SELECT,INSERT,UPDATE ON life_story.platform_setting TO 'life_story_editor'@'127.0.0.1';
+GRANT SELECT,INSERT,UPDATE ON life_story.work_item TO 'life_story_editor'@'127.0.0.1';
+GRANT SELECT,INSERT ON life_story.platform_run TO 'life_story_editor'@'127.0.0.1';
+GRANT SELECT,INSERT ON life_story.platform_audit TO 'life_story_editor'@'127.0.0.1';
+GRANT SELECT,INSERT,UPDATE ON life_story.daily_activity TO 'life_story_editor'@'127.0.0.1';
+GRANT SELECT ON life_story.public_media_review TO 'life_story_reader'@'127.0.0.1';
+GRANT SELECT,INSERT,UPDATE ON life_story.article_media_review TO 'life_story_editor'@'127.0.0.1';

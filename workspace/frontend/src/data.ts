@@ -31,6 +31,7 @@ export type Article = {
   id: number
   title: string
   exports_available: boolean
+  p3_media_available: boolean
   blocks: Array<{ text: string; evidence_id: string }>
 }
 

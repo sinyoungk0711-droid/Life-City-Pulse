@@ -129,6 +129,7 @@ class Article(ArticleSummary):
     blocks: list[ArticleBlock]
     editorial: EditorialCopy | None = None
     exports_available: bool
+    p3_media_available: bool = False
     published_at: Annotated[datetime, WithJsonSchema({
         "type": "string",
         "description": "UTC timestamp from MySQL DATETIME, without an offset suffix.",

@@ -1,12 +1,17 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { ChartNoAxesColumnIncreasing, ClipboardCheck, FilePenLine, LayoutDashboard, Send } from 'lucide-react'
 import { get, number, type ArticleCopy, type FactSheet } from './data'
+import { Operations, operationLabels, type Operation, type PlatformRole } from './operations'
+import { articlePath, platformRequest, useLoad } from './platform'
+import { RemoteState } from './public'
+import { ScreenIndex } from './screens'
 import './newsroom.css'
 
-type Role = 'reporter' | 'editor'
+type Role = PlatformRole
 type Access = { key: string; role: Role }
 type Status = 'draft' | 'approved' | 'published' | 'superseded'
-type Page = 'dashboard' | 'editor' | 'factcheck' | 'publish'
+type EditorialPage = 'dashboard' | 'editor' | 'factcheck' | 'publish'
+type Page = EditorialPage | Operation
 type Target = { page: Page; id: number | null }
 type Version = {
   id: number; slug: string; title: string; state: Status; author: string; reviewer: string | null
@@ -29,6 +34,7 @@ type Review = Omit<Version, 'id'> & {
   blocks: Array<{ evidence_id: string; text: string }>
   editorial: ArticleCopy | null
   factcheck_complete: boolean
+  p3_media_reviewed_at: string | null
   checked_by: string | null
   reviewed_at: string | null
   published_at: string | null
@@ -44,7 +50,7 @@ const pages = [
   { id: 'factcheck', text: '팩트체크', icon: ClipboardCheck },
   { id: 'publish', text: '승인·발행', icon: Send },
 ] as const
-const pageDescription: Record<Page, string> = {
+const pageDescription: Record<EditorialPage, string> = {
   dashboard: '편집 중인 기사와 최근 작업 기록을 확인합니다.',
   editor: '제목과 본문을 수정하고 팩트시트 근거를 연결해 새 버전을 저장합니다.',
   factcheck: '기사 문장, 수치와 공식 출처를 대조합니다.',
@@ -52,29 +58,25 @@ const pageDescription: Record<Page, string> = {
 }
 const startCopy: ArticleCopy = { deck: '', body: '', caption: '' }
 
+function isOperation(page: string): page is Operation {
+  return Object.hasOwn(operationLabels, page)
+}
+
 function route(): Target {
   const [, name, id] = window.location.hash.split('/')
+  if (name && isOperation(name)) return { page: name, id: null }
   const page = pages.find(item => item.id === name)?.id ?? 'dashboard'
   const targetId = Number(id)
   return { page, id: /^\d+$/.test(id ?? '') && targetId > 0 && Number.isSafeInteger(targetId) ? targetId : null }
 }
 
 function href(page: Page, id?: number | null) {
-  if (page === 'dashboard') return '#/dashboard'
+  if (page === 'dashboard' || isOperation(page)) return '#/' + page
   return '#/' + page + (id ? '/' + id : page === 'editor' ? '/new' : '')
 }
 
-async function request<T>(path: string, key: string, method = 'GET', body?: object, signal?: AbortSignal): Promise<T> {
-  const headers: Record<string, string> = { Authorization: 'Bearer ' + key }
-  if (body) headers['Content-Type'] = 'application/json'
-  const response = await fetch('/api/newsroom' + path, {
-    headers, method, body: body ? JSON.stringify(body) : undefined, cache: 'no-store', signal,
-  })
-  if (!response.ok) {
-    const content = await response.json().catch(() => ({}))
-    throw new Error(typeof content.detail === 'string' ? content.detail : '입력 항목과 근거 ID를 확인하세요.')
-  }
-  return response.status === 204 ? undefined as T : await response.json() as T
+function request<T>(path: string, key: string, method = 'GET', body?: object, signal?: AbortSignal) {
+  return platformRequest<T>('/newsroom' + path, { key, method, body, signal })
 }
 
 function status(version: Pick<Version, 'hold_reason' | 'state' | 'checked_at'>) {
@@ -88,7 +90,9 @@ function displayTime(utc: string) {
     .format(new Date(utc + 'Z'))
 }
 
-export function Newsroom({ initialFacts, onEvidence }: { initialFacts: string[]; onEvidence: (id: string) => void }) {
+export function Newsroom({ initialFacts, onEvidence, analysis }: {
+  initialFacts: string[]; onEvidence: (id: string) => void; analysis: ReactNode
+}) {
   const [target, setTarget] = useState(route)
   const [access, setAccess] = useState<Access | null>(null)
   const [keyInput, setKeyInput] = useState('')
@@ -103,12 +107,16 @@ export function Newsroom({ initialFacts, onEvidence }: { initialFacts: string[];
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [requestError, setRequestError] = useState('')
-  const heading = pages.find(item => item.id === target.page)?.text
+  const [indexOpen, setIndexOpen] = useState(false)
+  const [draftFacts, setDraftFacts] = useState(initialFacts)
+  const heading = isOperation(target.page) ? operationLabels[target.page] : pages.find(item => item.id === target.page)?.text
+  const description = isOperation(target.page) ? '' : pageDescription[target.page]
 
   useEffect(() => {
     const selectPage = () => {
       const next = route()
       setTarget(next)
+      setReview(null)
       if (next.id) setSelected(next.id)
       setError('')
       setRequestError('')
@@ -205,13 +213,13 @@ export function Newsroom({ initialFacts, onEvidence }: { initialFacts: string[];
     })
   }
 
-  function transition(action: 'factcheck' | 'approve' | 'publish' | 'hold', body?: object, method = 'POST') {
+  function transition(action: 'factcheck' | 'approve' | 'publish' | 'hold' | 'p3-media', body?: object, method = 'POST') {
     if (!access || !target.id) return
     void perform(async () => {
       await request<void>('/versions/' + target.id + '/' + action, access.key, method, body)
       const messages = {
         factcheck: '팩트체크를 완료했습니다.', approve: '편집 승인을 기록했습니다.',
-        publish: '공개 웹에 기사를 발행했습니다.', hold: method === 'DELETE' ? '보류를 해제했습니다.' : '검수를 보류했습니다.',
+        publish: '공개 웹에 기사를 발행했습니다.', 'p3-media': 'P3 영상·저널 검수 기록을 저장했습니다.', hold: method === 'DELETE' ? '보류를 해제했습니다.' : '검수를 보류했습니다.',
       }
       setNotice(messages[action])
       setReview(await request<Review>('/versions/' + target.id, access.key))
@@ -229,25 +237,24 @@ export function Newsroom({ initialFacts, onEvidence }: { initialFacts: string[];
         <p className="work-nav-label">편집 작업</p>
         {pages.map(({ id, text, icon: Icon }) => <a key={id} href={href(id, target.id ?? selected)}
           aria-current={target.page === id ? 'page' : undefined}><Icon size={17} aria-hidden="true" />{text}</a>)}
-        <p className="work-nav-label">자료·콘텐츠</p>
-        <a className="work-resource" href="/#method">원자료·출처</a>
-        <a className="work-resource" href="/#explore">분석·팩트시트</a>
-        <a className="work-resource" href="/#report">발행 기사·파생 원고</a>
+        {([
+          ['취재·데이터', ['agents', 'research', 'ledger', 'analysis', 'knowledge']],
+          ['제작·성과', ['content', 'marketing', 'business']],
+          ['운영', ['settings', 'usage', 'audit']],
+        ] as const).map(([group, items]) => <div className="work-nav-group" key={group}>
+          <p className="work-nav-label">{group}</p>
+          {items.map(page => <a key={page} className="work-resource" href={href(page)}
+            aria-current={target.page === page ? 'page' : undefined}>{operationLabels[page]}</a>)}
+        </div>)}
       </nav>
     </aside>
     <div className="work-area">
       <header className="work-top">
         <p>워크스페이스 / {heading}</p>
         <div className="work-top-actions">
-          <details className="work-index">
-            <summary className="ghost">화면 목록</summary>
-            <nav aria-label="뉴스룸 화면 목록">{pages.map(({ id, text }) =>
-              <a key={id} href={href(id, target.id ?? selected)} onClick={event => {
-                event.currentTarget.closest('details')?.removeAttribute('open')
-              }}>{text}</a>)}</nav>
-          </details>
+          <button className="ghost" type="button" aria-haspopup="dialog" onClick={() => setIndexOpen(true)}>화면 목록</button>
           {access && <>
-            <span className="work-role">{access.role === 'reporter' ? '작성자' : '편집자'}</span>
+            <span className="work-role">{{ reporter: '작성자', editor: '편집자', admin: '관리자' }[access.role]}</span>
             <button type="button" className="ghost" onClick={signOut} disabled={busy}>접속 종료</button>
           </>}
           <a className="ghost" href="/">독자 화면</a>
@@ -257,11 +264,11 @@ export function Newsroom({ initialFacts, onEvidence }: { initialFacts: string[];
         <header className="work-head">
           <p className="eyebrow">Culture Gap · 생활문화</p>
           <h1>{heading}</h1>
-          <p>{pageDescription[target.page]}</p>
+          {description && <p>{description}</p>}
         </header>
         <nav className="work-flow" aria-label="기사 제작 흐름">
-          <a href="/#method">원자료·출처</a>
-          <a href="/#explore">분석·팩트시트</a>
+          <a href={href('ledger')} aria-current={target.page === 'ledger' ? 'step' : undefined}>원자료·출처</a>
+          <a href={href('analysis')} aria-current={target.page === 'analysis' ? 'step' : undefined}>분석·팩트시트</a>
           <a href={href('editor', target.id ?? selected)} aria-current={target.page === 'editor' ? 'step' : undefined}>기사 제작</a>
           <a href={href('factcheck', target.id ?? selected)} aria-current={target.page === 'factcheck' || target.page === 'publish' ? 'step' : undefined}>검증·발행</a>
         </nav>
@@ -274,7 +281,11 @@ export function Newsroom({ initialFacts, onEvidence }: { initialFacts: string[];
           <label>뉴스룸 접속 키<input type="password" required autoComplete="current-password" value={keyInput}
             onChange={event => setKeyInput(event.target.value)} /></label>
           <button className="hero-button primary" disabled={busy}>접속</button>
-        </form> : target.page === 'dashboard' ? <>
+        </form> : isOperation(target.page) ? <Operations key={target.page} page={target.page}
+          access={access} analysis={analysis} onEvidence={onEvidence} onNewDraft={ids => {
+            setDraftFacts(ids)
+            window.location.hash = href('editor')
+          }} /> : target.page === 'dashboard' ? <>
           {summary && <DashboardOverview summary={summary} access={access} />}
           <div className="work-toolbar">
             <label>기사 상태 <select value={filter} disabled={busy} onChange={event => {
@@ -306,17 +317,29 @@ export function Newsroom({ initialFacts, onEvidence }: { initialFacts: string[];
           </section>
         </> : target.page === 'editor' && (!target.id || article) ?
           access.role === 'reporter' ?
-            <ArticleForm key={article?.article_version ?? 'new'} article={article} initialFacts={initialFacts}
+            <ArticleForm key={article?.article_version ?? 'new'} article={article} initialFacts={draftFacts}
               disabled={busy || Boolean(article && !article.is_latest)} onSave={saveDraft} onEvidence={onEvidence} /> :
             article ? <ArticlePreview article={article} onEvidence={onEvidence} /> : <p>대시보드에서 검수할 기사를 선택하세요.</p>
           : article && target.page === 'factcheck' ? <Verification key={article.article_version} article={article}
             editor={access.role === 'editor'} busy={busy} onEvidence={onEvidence} onTransition={transition} />
           : article && target.page === 'publish' ? <Publication key={article.article_version} article={article}
             editor={access.role === 'editor'} busy={busy} onEvidence={onEvidence} onTransition={transition} />
-          : !target.id && <p><a href={href('dashboard')}>대시보드에서 작업할 기사를 선택하세요.</a></p>}
+          : !target.id && <VersionPicker access={access} page={target.page === 'publish' ? 'publish' : 'factcheck'} />}
       </main>
     </div>
+    {indexOpen && <ScreenIndex close={() => setIndexOpen(false)} />}
   </div>
+}
+
+function VersionPicker({ access, page }: { access: Access; page: 'factcheck' | 'publish' }) {
+  const result = useLoad<VersionList>('/newsroom/versions', access.key)
+  return <section className="work-card work-preview">
+    <h2>검수할 기사 선택</h2><RemoteState {...result} />
+    {result.data?.rows.length === 0 && <p>저장된 원고가 없습니다. <a href={href('editor')}>기사 제작 열기</a></p>}
+    <ul className="entry-list">{result.data?.rows.map(item => <li key={item.id}>
+      <a href={href(page, item.id)}>#{item.id} {item.title} · {status(item)}</a>
+    </li>)}</ul>
+  </section>
 }
 
 function DashboardOverview({ summary, access }: { summary: DashboardSummary; access: Access }) {
@@ -359,9 +382,9 @@ function DashboardOverview({ summary, access }: { summary: DashboardSummary; acc
       </section>
     </div>
     <div className="work-shortcuts">
-      <section className="work-card work-preview"><h2>자료 검토</h2><p>시설 수, 인구, 출처와 비교 기준</p><a href="/#method">자료와 산식 보기</a></section>
-      <section className="work-card work-preview"><h2>기사 근거</h2><p>시·도별 수치와 팩트시트</p><a href="/#explore">데이터랩에서 확인</a></section>
-      <section className="work-card work-preview"><h2>파생 콘텐츠</h2><p>발행 기사에서 카드뉴스·영상·뉴스레터 원고 이용</p><a href="/#report">발행 기사에서 확인</a></section>
+      <section className="work-card work-preview"><h2>자료 검토</h2><p>시설 수, 인구, 출처와 비교 기준</p><a href={href('ledger')}>데이터 관리 열기</a></section>
+      <section className="work-card work-preview"><h2>AI Agent 센터</h2><p>팩트시트 재검산과 기사 수치 문장 생성</p><a href={href('agents')}>근거 처리 이력 보기</a></section>
+      <section className="work-card work-preview"><h2>파생 콘텐츠</h2><p>발행 기사에서 카드뉴스·영상·뉴스레터 원고 이용</p><a href={href('content')}>콘텐츠 스튜디오 열기</a></section>
     </div>
   </>
 }
@@ -456,7 +479,7 @@ function ArticlePreview({ article, onEvidence, embedded = false }: {
 
 type ReviewProps = {
   article: Review; editor: boolean; busy: boolean; onEvidence: (id: string) => void
-  onTransition: (action: 'factcheck' | 'approve' | 'publish' | 'hold', body?: object, method?: string) => void
+  onTransition: (action: 'factcheck' | 'approve' | 'publish' | 'hold' | 'p3-media', body?: object, method?: string) => void
 }
 
 function Verification({ article, editor, busy, onEvidence, onTransition }: ReviewProps) {
@@ -531,6 +554,7 @@ function ApprovalSummary({ article }: { article: Review }) {
 
 function Publication({ article, editor, busy, onEvidence, onTransition }: ReviewProps) {
   const [confirm, setConfirm] = useState(false)
+  const [mediaChecked, setMediaChecked] = useState(false)
   const canManage = editor && article.is_latest && !article.hold_reason
   return <div className="work-columns">
     <section className="work-card work-form">
@@ -542,12 +566,21 @@ function Publication({ article, editor, busy, onEvidence, onTransition }: Review
         <a className="outline" href={href('factcheck', article.article_version)}>팩트체크 열기</a>}
       {canManage && article.state === 'draft' && article.factcheck_complete &&
         <button className="hero-button primary" type="button" disabled={busy} onClick={() => onTransition('approve')}>편집 승인</button>}
+      {article.p3_media_reviewed_at && <p>P3 영상·저널 검수 완료 · {displayTime(article.p3_media_reviewed_at)}</p>}
       {canManage && article.state === 'approved' && <>
+        {!article.p3_media_reviewed_at && <fieldset className="work-form">
+          <legend>프로젝트 3 영상·저널 검수</legend>
+          <p><a href={href('content')}>콘텐츠 스튜디오에서 미리보기</a></p>
+          <label className="work-check"><input type="checkbox" checked={mediaChecked} disabled={busy}
+            onChange={event => setMediaChecked(event.target.checked)} />영상·저널의 수치, 출처, AI 합성 표시를 대조했습니다.</label>
+          <button type="button" className="outline" disabled={busy || !mediaChecked}
+            onClick={() => onTransition('p3-media', { checked: true })}>P3 미디어 검수 저장</button>
+        </fieldset>}
         <label className="work-check"><input type="checkbox" checked={confirm} disabled={busy}
           onChange={event => setConfirm(event.target.checked)} /> 이 승인본을 공개 웹에 게시합니다.</label>
         <button className="hero-button primary" type="button" disabled={busy || !confirm} onClick={() => onTransition('publish')}>발행</button>
       </>}
-      {article.state === 'published' && <a className="hero-button primary" href={'/?article=' + encodeURIComponent(article.slug) + '#report'}>발행 기사 보기</a>}
+      {article.state === 'published' && <a className="hero-button primary" href={articlePath(article.slug)}>발행 기사 보기</a>}
     </section>
     <ArticlePreview article={article} onEvidence={onEvidence} />
   </div>

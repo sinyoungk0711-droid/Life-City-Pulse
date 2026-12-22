@@ -1,12 +1,12 @@
 # Life City Pulse — 우리 동네 생활 관측소 | API 명세서
 
-**LS-PL-007 · v1.5 · 2026-12-22 · Story Lab**
+**LS-PL-007 · v1.7 · 2026-12-22 · Story Lab**
 
 공공데이터 · 지역경제 · 데이터 저널리즘
 
 지역별 기후·교통·생활·물가 등 주요 생활 지표의 변화를 자동으로 분석하고 뉴스로 전달하는 서비스입니다. 첫 시연은 전국 17개 시·도의 문화시설 공급량을 비교하는 Culture Gap입니다.
 
-API 런타임 버전은 `0.5.0`이며 기본 주소는 `http://127.0.0.1:8000`이다. `/docs`에서 Swagger UI를, `/openapi.json`에서 실행 중인 계약을 확인한다. 저장소의 [OpenAPI JSON](openapi.json)은 [FastAPI 앱](../backend/life_story/api.py)에서 생성한 스냅샷이다.
+API 런타임 버전은 `0.7.0`이며 기본 주소는 `http://127.0.0.1:8000`이다. `/docs`에서 Swagger UI를, `/openapi.json`에서 실행 중인 계약을 확인한다. 저장소의 [OpenAPI JSON](openapi.json)은 [FastAPI 앱](../backend/life_story/api.py)에서 생성한 스냅샷이다.
 
 ## 1. 요청 공통 규칙
 
@@ -122,3 +122,26 @@ Invoke-WebRequest "$api/exports/metrics.csv?$query" -OutFile 'culture-gap.csv'
 키가 없거나 일치하지 않으면 401, 역할이 맞지 않으면 403을 반환한다. 최신 버전이나 승인 조건을 충족할 수 없는 상태에는 409를 반환한다. 공개 기사 조회에는 발행 상태의 버전만 포함된다.
 
 `editorial`은 `deck`, `body`, `caption`을 받는다. 공개 기사에는 승인된 스냅샷의 편집 원고가 제공된다. 이전 클라이언트는 편집 원고가 없는 기존 초안에 한해 승인 API 본문에 근거 체크 ID 목록을 보낼 수 있다.
+
+
+## 독자 계정과 업무 공간 API
+
+| 경로 | 동작 | 권한 |
+| --- | --- | --- |
+| `/api/account/signup` · `/login` · `/logout` · `/session` | 로컬 계정 등록, 로그인·로그아웃, 로그인 상태 조회. 로그인은 HttpOnly 세션 쿠키를 반환한다. | 독자 |
+| `/api/workspace/agents` | 근거 ID를 검산하고 규칙 기반 기사 문장과 실행 단계를 저장한다. | 쓰기 작성자·편집자 |
+| `/api/workspace/ledger` · `/ledger/validate` | 공식 자료 원장과 결합 상태 조회, 결합 품질 검사 기록. | 쓰기 작성자·편집자 |
+| `/api/workspace/items/{kind}` · `/items/{kind}/{item_id}` | 취재·사업 항목 등록, 조회, 수정. | 쓰기 작성자·편집자 |
+| `/api/workspace/knowledge?q=...` | 근거 ID, 지역·유형, 공식 출처 텍스트 검색. | 뉴스룸 |
+| `/api/workspace/activity` · `/marketing` | 로컬 활동 한 건 집계, 최근 30일 조회. | 기록은 공개 웹, 조회는 뉴스룸 |
+| `/api/workspace/admin/settings` · `/usage` · `/audit` | 회원가입 설정, 실행 수, 편집·운영 감사 기록 조회. | 관리자 |
+
+등록 아이디는 영문 소문자·숫자·밑줄 3~32자이며 비밀번호는 10자 이상이다. 로그인 세션은 8시간 유지된다. 로컬 실행에서 발급되는 뉴스룸 키는 독자 세션과 독립적으로 관리한다.
+
+## P3 영상·뉴스저널
+
+| 경로 | 권한 및 검증 |
+| --- | --- |
+| GET `/api/newsroom/p3-media` · `/api/newsroom/p3-media/{kind}` | 뉴스룸 키로 검토 파일 상태 조회 및 영상·저널 미리보기. |
+| POST `/api/newsroom/versions/{version_id}/p3-media` | 편집자만 가능. 최신 기사 승인본과 같은 데이터 버전, 세 근거 ID, 집계 680행 대조, 사람 확인 `checked: true`를 요구한다. |
+| GET `/api/stories/{slug}/media/{kind}?article_version=...` | 해당 기사 버전이 발행되고 해당 미디어의 검수 지문이 일치할 때만 제공. `video`, `journal`, `poster` 중 선택. |

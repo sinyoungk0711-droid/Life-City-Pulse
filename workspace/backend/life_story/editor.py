@@ -3,6 +3,7 @@ import argparse
 import json
 import re
 
+from .activity import audit
 from .db import current_dataset, database
 from .facts import load_facts, statement
 
@@ -27,6 +28,7 @@ def create_draft(slug, title, author, evidence_ids, *, editorial=None, base_vers
                 "INSERT INTO article_workspace (article_version_id,deck,body,caption) VALUES (%s,%s,%s,%s)",
                 (version_id, editorial["deck"], editorial["body"], editorial["caption"]),
             )
+        audit(cursor, author, "revision" if base_version is not None else "draft", version_id)
         return version_id
 
 
@@ -118,9 +120,11 @@ def review(version_id):
     with database(write=True) as cursor:
         cursor.execute(
             """SELECT a.*, w.deck,w.body,w.caption,w.hold_reason,w.checked_manifest,w.checked_by,w.checked_at,
+                      m.reviewed_at AS p3_media_reviewed_at,
                       NOT EXISTS (SELECT 1 FROM article_version newer
                                   WHERE newer.slug=a.slug AND newer.id>a.id) AS is_latest
                FROM article_version a LEFT JOIN article_workspace w ON w.article_version_id=a.id
+               LEFT JOIN article_media_review m ON m.article_version_id=a.id
                WHERE a.id=%s""", (version_id,),
         )
         found = cursor.fetchone()
@@ -132,6 +136,7 @@ def review(version_id):
             "reviewer": found["reviewer"], "reviewed_at": found["reviewed_at"],
             "published_at": found["published_at"], "hold_reason": found["hold_reason"],
             "checked_at": found["checked_at"], "checked_by": found["checked_by"],
+            "p3_media_reviewed_at": found["p3_media_reviewed_at"],
             "factcheck_complete": not found["hold_reason"] and bool(found["checked_manifest"])
                                   and json.loads(found["checked_manifest"]) == manifest,
         }
@@ -178,9 +183,10 @@ def factcheck(version_id, reviewer, checked_evidence_ids, copy_checked):
                  checked_by=incoming.checked_by, checked_at=incoming.checked_at""",
             (version_id, json.dumps(manifest, ensure_ascii=False), reviewer),
         )
+        audit(cursor, reviewer, "factcheck", version_id)
 
 
-def set_hold(version_id, reason):
+def set_hold(version_id, reason, role="editor"):
     with database(write=True) as cursor:
         row = latest_for_update(cursor, version_id)
         if row["state"] != "draft":
@@ -191,6 +197,7 @@ def set_hold(version_id, reason):
                  checked_manifest=NULL, checked_at=NULL, checked_by=NULL""",
             (version_id, reason),
         )
+        audit(cursor, role, "hold" if reason else "release_hold", version_id)
 
 
 def approve(version_id, reviewer, checked_evidence_ids=None, *, require_factcheck=False):
@@ -224,9 +231,10 @@ def approve(version_id, reviewer, checked_evidence_ids=None, *, require_factchec
                ON DUPLICATE KEY UPDATE manifest=%s""",
             (version_id, snapshot, snapshot),
         )
+        audit(cursor, reviewer, "approve", version_id)
 
 
-def publish(version_id):
+def publish(version_id, actor=None):
     with database(write=True) as cursor:
         row = latest_for_update(cursor, version_id)
         if row["state"] != "approved":
@@ -240,6 +248,7 @@ def publish(version_id):
         cursor.execute("UPDATE article_version SET state='superseded' WHERE current_slug=%s", (row["slug"],))
         cursor.execute("UPDATE article_version SET state='published',published_at=UTC_TIMESTAMP(6) WHERE id=%s",
                        (version_id,))
+        audit(cursor, actor or "local-cli", "publish", version_id)
 
 
 def main():

@@ -1,9 +1,11 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowRight, ChartNoAxesColumnIncreasing, ChevronRight, CircleDot, CircleHelp, Columns3, Download, ExternalLink, List, Search, X } from 'lucide-react'
+import { ArrowRight, ChevronRight, CircleDot, CircleHelp, Columns3, Download, ExternalLink, List, X } from 'lucide-react'
 import { Chart, chartNames, type ChartKind } from './charts'
-import { get, number, type Article, type Evidence, type FactSheet, type Filters, type Metric, type Option, type Releases, type Row } from './data'
+import { get, number, type Article, type Evidence, type FactSheet, type Filters, type Metric, type Releases, type Row } from './data'
 import { Newsroom } from './newsroom'
+import { ArticleBody, PublicFooter, PublicHeader, PublicPage } from './public'
+import { articlePath, recordEvent } from './platform'
 import './styles.css'
 
 const emptyRows: Row[] = []
@@ -40,33 +42,17 @@ function App() {
   const [evidence, setEvidence] = useState<string | null>(null)
   const [story, setStory] = useState<string | null>(() => new URLSearchParams(window.location.search).get('article'))
   const [retry, setRetry] = useState(0)
-  const [searchRegion, setSearchRegion] = useState('')
-  const [headerDialog, setHeaderDialog] = useState<'search' | null>(null)
   const featured = releases.data?.articles.find(article => article.slug === 'culture-gap')
 
-  function chooseRegion(code: string) {
-    setHeaderDialog(null)
-    setSearchRegion(code)
-    setRetry(value => value + 1)
+  useEffect(() => { recordEvent('home_view') }, [])
+
+  function showEvidence(id: string) {
+    recordEvent('source_open')
+    setEvidence(id)
   }
 
   return <>
-    <header className="topbar">
-      <a className="wordmark" href="#top">
-        <ChartNoAxesColumnIncreasing className="wordmark-icon" size={28} aria-hidden="true" />
-        <span>Life City Pulse<span className="wordmark-dot">.</span></span>
-      </a>
-      <nav className="public-nav" aria-label="주 메뉴">
-        <a href="#top" aria-current="page">홈</a>
-        <a href="#report">탐사보도</a>
-        <a href="#culture">생활문화</a>
-        <a href="#explore">데이터랩</a>
-      </nav>
-      <div className="mast-actions">
-        <button className="mast-button icon-button" type="button" aria-label="검색" aria-haspopup="dialog" onClick={() => setHeaderDialog('search')}><Search size={18} aria-hidden="true" /></button>
-        <a className="mast-button" href="/newsroom">AI 뉴스룸</a>
-      </div>
-    </header>
+    <PublicHeader path="/" />
     <main id="top">
       <div className="home-bar" id="culture">
         <nav aria-label="현재 위치"><a href="#report">탐사보도</a><span aria-hidden="true">/</span><a href="#culture">생활문화</a></nav>
@@ -77,8 +63,7 @@ function App() {
           <h1 id="hero-title">우리 지역에는<br />문화시설이<br /><em>얼마나 있을까?</em></h1>
           <p className="intro">전국 17개 시·도, 같은 기준으로 살펴본 문화시설 공급. 인구 10만 명당 몇 곳인지 우리 지역의 값을 비교해 보세요.</p>
           <div className="hero-actions">
-            {featured ? <button type="button" className="hero-button primary" onClick={() => setStory(featured.slug)}>기사 읽기</button> :
-              <a className="hero-button primary" href="#report">기사 읽기</a>}
+            <a className="hero-button primary" href={featured ? articlePath(featured.slug) : '/article'}>기사 읽기</a>
             <a className="hero-button secondary" href="#explore">지역 비교</a>
           </div>
           <p className="hero-note">전국 17개 시·도 · 생활문화 데이터</p>
@@ -103,7 +88,7 @@ function App() {
         {releases.data?.articles.length === 0 && <p className="report-intro">발행된 기사는 편집 승인 후 이곳에 표시됩니다.</p>}
         {!!releases.data?.articles.length && <div className="published"><h3>발행 기사</h3>
           <ul className="entry-list">{releases.data.articles.map(article => <li key={article.slug}>
-            <button className="link-button" type="button" onClick={() => setStory(article.slug)}>{article.title} <ArrowRight size={15} aria-hidden="true" /></button>
+            <a className="link-button" href={articlePath(article.slug)}>{article.title} <ArrowRight size={15} aria-hidden="true" /></a>
           </li>)}</ul>
         </div>}
       </section>
@@ -113,8 +98,8 @@ function App() {
         </div>
         {filters.error && <p className="message" role="alert">{filters.error} API와 MySQL을 확인한 뒤 페이지를 새로고침하세요.</p>}
         {filters.pending && <p role="status">분석 자료를 불러오는 중입니다.</p>}
-        {filters.data && <Explore key={retry} settings={filters.data} initialRegion={searchRegion} onEvidence={setEvidence}
-          reset={() => chooseRegion('')} />}
+        {filters.data && <Explore key={retry} settings={filters.data} initialRegion="" onEvidence={showEvidence}
+          reset={() => setRetry(value => value + 1)} />}
       </section>
       <section className="section method" id="method">
         <div className="section-title"><p className="eyebrow">방법과 출처</p><h2>수치는 어떻게 계산했을까?</h2></div>
@@ -142,10 +127,8 @@ function App() {
         </div>
       </section>
     </main>
-    <footer><span>Life City Pulse / Story Lab</span><span>공공데이터 · 지역경제 · 데이터 저널리즘</span></footer>
-    {headerDialog === 'search' && <SearchDialog releases={releases.data} regions={filters.data?.regions ?? []}
-      onRegion={chooseRegion} onStory={slug => { setHeaderDialog(null); setStory(slug) }} close={() => setHeaderDialog(null)} />}
-    {story && <ArticleDialog slug={story} close={() => setStory(null)} onEvidence={setEvidence} />}
+    <PublicFooter />
+    {story && <ArticleDialog slug={story} close={() => setStory(null)} onEvidence={showEvidence} />}
     {evidence && <EvidenceDialog id={evidence} close={() => setEvidence(null)} />}
   </>
 }
@@ -254,27 +237,6 @@ function Drawer({ title, children, close }: { title: string; children: ReactNode
   </dialog>
 }
 
-function SearchDialog({ releases, regions, onRegion, onStory, close }: {
-  releases?: Releases; regions: Option[]; onRegion: (code: string) => void; onStory: (slug: string) => void; close: () => void
-}) {
-  const [query, setQuery] = useState('')
-  const term = query.trim().toLowerCase()
-  const articles = term ? (releases?.articles ?? []).filter(article => article.title.toLowerCase().includes(term)) : []
-  const matches = term ? regions.filter(region => region.name.toLowerCase().includes(term)) : []
-  return <Drawer title="검색" close={close}>
-    <label className="search-label">시·도 또는 발행 기사 제목
-      <input type="search" value={query} onChange={event => setQuery(event.target.value)} autoFocus />
-    </label>
-    {term && !matches.length && !articles.length && <p role="status">일치하는 지역이나 발행 기사가 없습니다.</p>}
-    {!!matches.length && <ul className="entry-list">{matches.map(region => <li key={region.code}>
-      <a className="link-button" href="#explore" onClick={() => onRegion(region.code)}>{region.name} 데이터</a>
-    </li>)}</ul>}
-    {!!articles.length && <ul className="entry-list">{articles.map(article => <li key={article.slug}>
-      <button className="link-button" type="button" onClick={() => onStory(article.slug)}>{article.title}</button>
-    </li>)}</ul>}
-  </Drawer>
-}
-
 function EvidenceDialog({ id, close }: { id: string; close: () => void }) {
   const result = useApi<Evidence>('/evidence/' + encodeURIComponent(id))
   const data = result.data
@@ -342,33 +304,40 @@ function ArticleDialog({ slug, close, onEvidence }: { slug: string; close: () =>
   }
   return <Drawer title={result.data?.title ?? '발행 기사'} close={closeArticle}>
     {result.pending && <p role="status">기사를 불러오는 중입니다.</p>}
-    {result.data?.editorial && <>
-      {result.data.editorial.deck && <p className="article-deck">{result.data.editorial.deck}</p>}
-      {result.data.editorial.body && <p className="article-copy">{result.data.editorial.body}</p>}
-      {result.data.editorial.caption && <p className="article-caption">{result.data.editorial.caption}</p>}
-    </>}
     {result.error && <p role="alert">{result.error}</p>}
-    {result.data?.blocks.map((block, index) => <p key={index}>{block.text} <button className="link-button" type="button" onClick={() => onEvidence(block.evidence_id)}>근거 보기</button></p>)}
-    {result.data?.exports_available && <div className="article-exports">
-      <h3>승인 기사 활용</h3>
-      <div className="fact-actions">
-        {([['card', '카드뉴스 원고'], ['video-script', '60초 영상 구성안'], ['newsletter', '뉴스레터 초안']] as const).map(([kind, name]) =>
-          <a className="outline" key={kind}
-            href={'/api/stories/' + encodeURIComponent(slug) + '/exports/' + kind + '?article_version=' + result.data?.id}>{name}</a>)}
-      </div>
-    </div>}
+    {result.data && <ArticleBody article={result.data} slug={slug} onEvidence={onEvidence} />}
   </Drawer>
 }
 
-function NewsroomPage() {
-  const [evidence, setEvidence] = useState<string | null>(null)
-  const ids = new URLSearchParams(window.location.search).getAll('evidence_id')
+function AnalysisPane({ onEvidence }: { onEvidence: (id: string) => void }) {
+  const result = useApi<Filters>('/filters')
+  const [reset, setReset] = useState(0)
+  const desired = new URLSearchParams(window.location.search).get('region')
+  const region = reset === 0 && result.data?.regions.some(item => item.code === desired) ? desired ?? '' : ''
   return <>
-    <Newsroom initialFacts={ids} onEvidence={setEvidence} />
+    {result.pending && <p role="status">비교 데이터를 불러오는 중입니다.</p>}
+    {result.error && <p className="message" role="alert">{result.error}</p>}
+    {result.data && <Explore key={reset} settings={result.data} initialRegion={region} onEvidence={onEvidence}
+      reset={() => setReset(value => value + 1)} />}
+  </>
+}
+
+function PlatformPage({ path }: { path: string }) {
+  const [evidence, setEvidence] = useState<string | null>(null)
+  const newsroom = path === '/newsroom'
+  const ids = new URLSearchParams(window.location.search).getAll('evidence_id')
+  function showEvidence(id: string) {
+    if (!newsroom) recordEvent('source_open')
+    setEvidence(id)
+  }
+  const analysis = <AnalysisPane onEvidence={showEvidence} />
+  return <>
+    {newsroom ? <Newsroom initialFacts={ids} onEvidence={showEvidence} analysis={analysis} /> :
+      <PublicPage path={path} onEvidence={showEvidence} analysis={analysis} />}
     {evidence && <EvidenceDialog id={evidence} close={() => setEvidence(null)} />}
   </>
 }
 
-const isNewsroom = window.location.pathname.replace(/\/$/, '') === '/newsroom'
-if (isNewsroom) document.title = 'AI 뉴스룸 | Life City Pulse'
-createRoot(document.getElementById('root')!).render(isNewsroom ? <NewsroomPage /> : <App />)
+const path = window.location.pathname.replace(/\/$/, '') || '/'
+if (path === '/newsroom') document.title = 'AI 뉴스룸 | Life City Pulse'
+createRoot(document.getElementById('root')!).render(path === '/' ? <App /> : <PlatformPage path={path} />)
