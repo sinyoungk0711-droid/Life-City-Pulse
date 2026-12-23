@@ -194,7 +194,10 @@ def test_editor_requires_distinct_human_and_current_version():
             assert heading in export.text
             assert "20.31곳" in export.text and "CUL-2026-50-00" in export.text
         release = client.get("/api/releases/current").json()
-        assert {"slug": slug, "title": "문화시설 테스트 2"} in release["articles"]
+        summary = next(item for item in release["articles"] if item["slug"] == slug)
+        assert summary["title"] == "문화시설 테스트 2"
+        assert summary["summary"] is None
+        assert summary["published_at"] == article.json()["published_at"]
         assert release["stage"] == "data-preview"
         blocks = article.json()["blocks"]
         assert "20.31" in blocks[0]["text"]
@@ -285,7 +288,7 @@ def test_versioned_editorial_copy_factcheck_hold_and_release(monkeypatch):
     prefix = "/api/newsroom/versions"
     slug = "test-editorial-" + uuid4().hex
     payload = {
-        "slug": slug, "title": "검수 흐름", "evidence_ids": ["CUL-2026-50-00"],
+        "slug": slug, "title": "검수 흐름", "evidence_ids": ["CUL-2026-50-00"], "cover_key": "culture-library",
         "editorial": {"deck": "지역별 시설 공급량", "body": "시설 수와 이용 수준을 함께 점검합니다.", "caption": "분모는 주민등록 인구"},
     }
     checks = {"checked_evidence_ids": payload["evidence_ids"], "copy_checked": True}
@@ -293,7 +296,23 @@ def test_versioned_editorial_copy_factcheck_hold_and_release(monkeypatch):
         draft = client.post(prefix, headers=reporter, json=payload)
         assert draft.status_code == 201
         first = f"{prefix}/{draft.json()['id']}"
-        assert client.get(first, headers=editor).json()["editorial"] == payload["editorial"]
+        reviewed = client.get(first, headers=editor).json()
+        assert reviewed["editorial"] == payload["editorial"]
+        cover = reviewed["cover"]
+        assert cover["key"] == "culture-library"
+        assert cover["src"] == "/culture-library.jpg"
+        assert cover["alt"] and "AI 생성" in cover["credit"]
+        assert cover["kind"] == "illustration"
+        assert client.get("/api/newsroom/covers").status_code == 401
+        covers = client.get("/api/newsroom/covers", headers=reporter).json()
+        chart = next(image for image in covers if image["key"] == "jeju-culture-by-type-2026")
+        assert chart["kind"] == "chart" and chart["src"].endswith(".png")
+        photo = next(image for image in covers if image["key"] == "jeju-stone-museum")
+        assert photo["kind"] == "photo"
+        assert photo["attribution"]["license_name"] == "CC0 1.0"
+        assert photo["chart"]["key"] == chart["key"]
+        assert client.get(f"/api/stories/{slug}").status_code == 404
+        assert client.post(prefix, headers=reporter, json={**payload, "cover_key": "unregistered"}).status_code == 422
         assert client.post(first + "/approve", headers=editor).status_code == 409
         assert client.post(first + "/factcheck", headers=editor, json={**checks, "copy_checked": False}).status_code == 409
         assert client.post(first + "/hold", headers=editor, json={"reason": "인구 기준일 재확인"}).status_code == 204
@@ -306,8 +325,16 @@ def test_versioned_editorial_copy_factcheck_hold_and_release(monkeypatch):
         assert client.post(first + "/approve", headers=editor).status_code == 204
         assert client.post(first + "/publish", headers=editor).status_code == 204
         assert client.get(f"/api/stories/{slug}").json()["editorial"] == payload["editorial"]
+        assert client.get(f"/api/stories/{slug}").json()["cover"] == cover
+        summaries = client.get("/api/releases/current").json()["articles"]
+        summary = next(item for item in summaries if item["slug"] == slug)
+        assert summary["summary"] == payload["editorial"]["deck"]
+        assert summary["byline"] == "Story Lab 편집팀"
+        assert "author" not in summary
+        assert summary["written_at"] and summary["written_at"] <= summary["published_at"]
 
-        changed = {**payload, "editorial": {**payload["editorial"], "body": "새 버전에만 저장된 기사 본문입니다."}}
+        changed = {**payload, "cover_key": photo["key"],
+                   "editorial": {**payload["editorial"], "body": "새 버전에만 저장된 기사 본문입니다."}}
         revision = client.post(first + "/revisions", headers=reporter, json=changed)
         assert revision.status_code == 201
         second = f"{prefix}/{revision.json()['id']}"
@@ -319,6 +346,11 @@ def test_versioned_editorial_copy_factcheck_hold_and_release(monkeypatch):
         assert client.post(second + "/approve", headers=editor).status_code == 204
         assert client.post(second + "/publish", headers=editor).status_code == 204
         assert client.get(f"/api/stories/{slug}").json()["editorial"] == changed["editorial"]
+        assert client.get(f"/api/stories/{slug}").json()["cover"] == photo
+        summaries = client.get("/api/releases/current").json()["articles"]
+        revised_summary = next(item for item in summaries if item["slug"] == slug)
+        assert revised_summary["written_at"] == summary["written_at"]
+        assert revised_summary["cover"] == {key: value for key, value in photo.items() if key != "chart"}
     finally:
         with database(write=True) as cursor:
             cursor.execute("DELETE FROM article_version WHERE slug=%s", (slug,))

@@ -1,7 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { number, type Article, type Releases } from './data'
 import { articlePath, platformRequest, useLoad } from './platform'
-import { ArticleBody, RemoteState } from './public'
+import { ArticleBody } from './articlePage'
+import { RemoteState } from './public'
 import { P3Studio } from './p3Media'
 
 export const operationLabels = {
@@ -254,8 +255,8 @@ function Content({ onEvidence }: Pick<Props, 'onEvidence'>) {
 }
 
 const trafficLabels: Record<string, string> = {
-  home_view: '홈 열기', category_view: '카테고리 열기', investigation_view: '탐사보도 열기',
-  analysis_view: '데이터랩 열기', article_read: '기사·해설 열기', source_open: '근거 열기',
+  home_view: '홈 열기', category_view: '생활문화 열기', investigation_view: '스토리랩 열기',
+  analysis_view: '데이터 저널리즘 열기', article_read: '기사·해설 열기', source_open: '근거 열기',
 }
 
 function Marketing({ access }: Pick<Props, 'access'>) {

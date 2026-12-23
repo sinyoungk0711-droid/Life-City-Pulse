@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from . import editor, p3_media
 from .activity import audit
 from .db import database
-from .schemas import ArticleBlock, EditorialCopy, EvidenceId, FactRecord
+from .schemas import ArticleBlock, ArticleCover, CoverKey, EditorialCopy, EvidenceId, FactRecord
 
 
 Role = Literal["reporter", "editor", "admin"]
@@ -36,6 +36,7 @@ class DraftInput(BaseModel):
     title: Title
     evidence_ids: EvidenceIds
     editorial: EditorialCopy = Field(default_factory=EditorialCopy)
+    cover_key: CoverKey | None = None
 
 
 class ApprovalInput(BaseModel):
@@ -121,6 +122,7 @@ class Review(BaseModel):
     blocks: list[ArticleBlock]
     facts: list[FactRecord]
     editorial: EditorialCopy | None = None
+    cover: ArticleCover | None = None
     hold_reason: str | None
     checked_by: str | None
     checked_at: datetime | None
@@ -183,6 +185,11 @@ def p3_media_preview(kind: MediaKind, role: Access):
     return FileResponse(path, media_type=media, headers={"Cache-Control": "private, no-store"})
 
 
+@router.get("/covers", response_model=list[ArticleCover], summary="선택할 수 있는 기사 대표 이미지")
+def article_covers(role: Access):
+    return list(editor.ARTICLE_COVERS.values())
+
+
 @router.get("/versions", response_model=VersionList, summary="뉴스룸 기사 버전 목록")
 def list_versions(
     role: Access, before: Annotated[int | None, Query(gt=0)] = None, state: State | Literal["held"] | None = None,
@@ -195,7 +202,7 @@ def new_draft(body: DraftInput, role: Access) -> VersionCreated:
     require_role(role, "reporter")
     try:
         return VersionCreated(id=editor.create_draft(
-            body.slug, body.title, role, body.evidence_ids, editorial=body.editorial.model_dump(),
+            body.slug, body.title, role, body.evidence_ids, editorial=body.editorial.model_dump(), cover_key=body.cover_key,
         ))
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
@@ -206,7 +213,8 @@ def revise(version_id: VersionId, body: DraftInput, role: Access) -> VersionCrea
     require_role(role, "reporter")
     try:
         return VersionCreated(id=editor.create_draft(
-            body.slug, body.title, role, body.evidence_ids, editorial=body.editorial.model_dump(), base_version=version_id,
+            body.slug, body.title, role, body.evidence_ids, editorial=body.editorial.model_dump(),
+            cover_key=body.cover_key, base_version=version_id,
         ))
     except ValueError as error:
         raise HTTPException(409, str(error)) from error

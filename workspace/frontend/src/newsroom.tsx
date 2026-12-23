@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { ChartNoAxesColumnIncreasing, ClipboardCheck, FilePenLine, LayoutDashboard, Send } from 'lucide-react'
-import { get, number, type ArticleCopy, type FactSheet } from './data'
+import { ArticleCover } from './articleCover'
+import { get, number, type ArticleCopy, type ArticleMedia, type FactSheet } from './data'
 import { Operations, operationLabels, type Operation, type PlatformRole } from './operations'
 import { articlePath, platformRequest, useLoad } from './platform'
 import { RemoteState } from './public'
@@ -33,13 +34,14 @@ type Review = Omit<Version, 'id'> & {
   facts: FactSheet['facts']
   blocks: Array<{ evidence_id: string; text: string }>
   editorial: ArticleCopy | null
+  cover: ArticleMedia | null
   factcheck_complete: boolean
   p3_media_reviewed_at: string | null
   checked_by: string | null
   reviewed_at: string | null
   published_at: string | null
 }
-type Draft = { slug: string; title: string; evidence_ids: string[]; editorial: ArticleCopy }
+type Draft = { slug: string; title: string; evidence_ids: string[]; editorial: ArticleCopy; cover_key: string | null }
 
 const statusLabels: Record<Status | 'held', string> = {
   draft: '초안', approved: '승인', published: '발행', superseded: '이전 발행본', held: '검수 보류',
@@ -317,7 +319,7 @@ export function Newsroom({ initialFacts, onEvidence, analysis }: {
           </section>
         </> : target.page === 'editor' && (!target.id || article) ?
           access.role === 'reporter' ?
-            <ArticleForm key={article?.article_version ?? 'new'} article={article} initialFacts={draftFacts}
+            <ArticleForm key={article?.article_version ?? 'new'} article={article} initialFacts={draftFacts} accessKey={access.key}
               disabled={busy || Boolean(article && !article.is_latest)} onSave={saveDraft} onEvidence={onEvidence} /> :
             article ? <ArticlePreview article={article} onEvidence={onEvidence} /> : <p>대시보드에서 검수할 기사를 선택하세요.</p>
           : article && target.page === 'factcheck' ? <Verification key={article.article_version} article={article}
@@ -389,13 +391,19 @@ function DashboardOverview({ summary, access }: { summary: DashboardSummary; acc
   </>
 }
 
-function ArticleForm({ article, initialFacts, disabled, onSave, onEvidence }: {
-  article: Review | null; initialFacts: string[]; disabled: boolean
+function ArticleForm({ article, initialFacts, accessKey, disabled, onSave, onEvidence }: {
+  article: Review | null; initialFacts: string[]; accessKey: string; disabled: boolean
   onSave: (draft: Draft, id: number | null) => void; onEvidence: (id: string) => void
 }) {
   const [title, setTitle] = useState(article?.title ?? '')
   const [slug, setSlug] = useState(article?.slug ?? 'culture-gap')
   const [editorial, setCopy] = useState(article?.editorial ?? startCopy)
+  const [coverKey, setCoverKey] = useState(article?.cover?.key ?? '')
+  const catalog = useLoad<ArticleMedia[]>('/newsroom/covers', accessKey)
+  const covers = catalog.data ?? []
+  const savedCover = article?.cover
+  const options = savedCover && !covers.some(image => image.key === savedCover.key) ? [savedCover, ...covers] : covers
+  const selectedCover = savedCover?.key === coverKey ? savedCover : options.find(image => image.key === coverKey)
   const [facts, setFacts] = useState((article?.facts.map(fact => fact.evidence_id) ?? initialFacts).join('\n'))
   const [preview, setPreview] = useState<{ key: string; facts: FactSheet['facts'] }>()
   const [inspecting, setInspecting] = useState(false)
@@ -423,7 +431,7 @@ function ArticleForm({ article, initialFacts, disabled, onSave, onEvidence }: {
     event.preventDefault()
     setError('')
     if (!ids.length || ids.length > 8) return setError('근거 ID를 1~8개 입력하세요.')
-    onSave({ slug: slug.trim(), title: title.trim(), evidence_ids: ids, editorial }, article?.article_version ?? null)
+    onSave({ slug: slug.trim(), title: title.trim(), evidence_ids: ids, editorial, cover_key: coverKey || null }, article?.article_version ?? null)
   }
 
   return <div className="work-columns">
@@ -438,6 +446,12 @@ function ArticleForm({ article, initialFacts, disabled, onSave, onEvidence }: {
         value={slug} onChange={e => setSlug(e.target.value)} /></label>
       <label>기사 제목<input required maxLength={180} value={title} onChange={e => setTitle(e.target.value)} /></label>
       <label>부제<input maxLength={300} value={editorial.deck} onChange={e => setCopy({ ...editorial, deck: e.target.value })} /></label>
+      <label>대표 이미지<select value={coverKey} onChange={e => setCoverKey(e.target.value)}>
+        <option value="">이미지 없음</option>
+        {options.map(image => <option key={image.key} value={image.key}>{image.credit}</option>)}
+      </select></label>
+      {catalog.error && <p className="quiet" role="status">등록 이미지를 불러오지 못했습니다. 화면을 새로고침해 주세요.</p>}
+      {selectedCover && <ArticleCover image={selectedCover} />}
       <label>기사 본문<textarea rows={9} maxLength={12000} value={editorial.body} onChange={e => setCopy({ ...editorial, body: e.target.value })} /></label>
       <label>차트 캡션<input maxLength={240} value={editorial.caption} onChange={e => setCopy({ ...editorial, caption: e.target.value })} /></label>
       <label>근거 ID (1~8개)<textarea required rows={3} value={facts} placeholder="CUL-2026-11-00" onChange={e => setFacts(e.target.value)} /></label>
@@ -468,7 +482,9 @@ function ArticlePreview({ article, onEvidence, embedded = false }: {
     <div className="work-heading"><h2>{article.title}</h2><span className="work-status">{status(article)}</span></div>
     <p className="quiet">버전 #{article.article_version} · 작성자 {article.author} · 데이터 {article.dataset_version}</p>
     {article.editorial?.deck && <p className="work-deck">{article.editorial.deck}</p>}
+    {article.cover && <ArticleCover image={article.cover} />}
     {article.editorial?.body && <p className="work-copy">{article.editorial.body}</p>}
+    {article.cover?.chart && <ArticleCover image={article.cover.chart} />}
     {article.editorial?.caption && <p className="quiet">{article.editorial.caption}</p>}
     {article.blocks.map(block => <div key={block.evidence_id} className="work-fact">
       <p>{block.text}</p>
@@ -486,7 +502,7 @@ function Verification({ article, editor, busy, onEvidence, onTransition }: Revie
   const [checked, setChecked] = useState<string[]>([])
   const [copyChecked, setCopyChecked] = useState(false)
   const [reason, setReason] = useState('')
-  const copyRequired = Boolean(article.editorial)
+  const copyRequired = Boolean(article.editorial || article.cover)
   const canCheck = editor && article.is_latest && article.state === 'draft' && !article.hold_reason
   return <div className="work-columns">
     <section className="work-card work-form">
@@ -514,7 +530,7 @@ function Verification({ article, editor, busy, onEvidence, onTransition }: Revie
       </div>)}
       {canCheck && !article.factcheck_complete && <>
         {copyRequired && <label className="work-check"><input type="checkbox" checked={copyChecked} disabled={busy}
-          onChange={event => setCopyChecked(event.target.checked)} /> 제목·부제·본문·캡션을 원자료와 대조했습니다.</label>}
+          onChange={event => setCopyChecked(event.target.checked)} /> 기사 문구를 원자료와 대조하고 대표 이미지가 있으면 출처·AI 표기를 확인했습니다.</label>}
         <button type="button" className="hero-button primary" disabled={busy || checked.length !== article.facts.length || (copyRequired && !copyChecked)}
           onClick={() => onTransition('factcheck', { checked_evidence_ids: checked, copy_checked: copyChecked })}>팩트체크 완료</button>
       </>}

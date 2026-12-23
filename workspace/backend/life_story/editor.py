@@ -8,7 +8,82 @@ from .db import current_dataset, database
 from .facts import load_facts, statement
 
 
-def create_draft(slug, title, author, evidence_ids, *, editorial=None, base_version=None):
+ARTICLE_CHARTS = {
+    "gyeonggi-library-trend-2022-2026": {
+        "key": "gyeonggi-library-trend-2022-2026",
+        "src": "/article-media/gyeonggi-library-trend-2022-2026.png",
+        "alt": "경기 공공도서관 수. 2022년 300곳, 2023년 309곳, 2024년 319곳, 2025년 323곳, 2026년 328곳.",
+        "credit": "데이터 그래픽 · 경기 공공도서관 5년 추이",
+        "kind": "chart",
+    },
+    "jeju-culture-by-type-2026": {
+        "key": "jeju-culture-by-type-2026",
+        "src": "/article-media/jeju-culture-by-type-2026.png",
+        "alt": "제주 문화기반시설 135곳. 박물관 62곳, 공공도서관과 미술관 각 22곳, 문화의집 12곳, 생활문화센터 11곳, 문예회관 4곳, 지방문화원 2곳.",
+        "credit": "데이터 그래픽 · 제주 문화기반시설 7개 유형",
+        "kind": "chart",
+    },
+}
+
+CC0_LICENSE = {
+    "license_name": "CC0 1.0",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+}
+
+
+ARTICLE_COVERS = {
+    "culture-library": {
+        "key": "culture-library",
+        "src": "/culture-library.jpg",
+        "alt": "나무 사이로 붉은 벽돌 문화시설과 넓은 입구 계단이 보이는 예시 이미지",
+        "credit": "AI 생성 이미지 · 문화시설 예시",
+    },
+    **ARTICLE_CHARTS,
+    "incheon-open-port-museum": {
+        "key": "incheon-open-port-museum",
+        "src": "/article-media/incheon-open-port-museum.jpg",
+        "alt": "인천개항장 근대건축전시관의 야간 외관",
+        "credit": "인천개항장 근대건축전시관 · 2024년 촬영",
+        "kind": "photo",
+        "attribution": {
+            "author": "Boubloub",
+            "source_url": "https://commons.wikimedia.org/wiki/File:Incheon_18Bank.jpg",
+            **CC0_LICENSE,
+        },
+    },
+    "seongnam-central-library": {
+        "key": "seongnam-central-library",
+        "src": "/article-media/seongnam-central-library.jpg",
+        "alt": "경기 성남시 중앙도서관 건물 전경",
+        "credit": "경기 성남시 중앙도서관 · 2026년 촬영",
+        "kind": "photo",
+        "attribution": {
+            "author": "Bykim2012",
+            "source_url": "https://commons.wikimedia.org/wiki/File:%EC%A4%91%EC%95%99%EB%8F%84%EC%84%9C%EA%B4%80_(%EC%84%B1%EB%82%A8%EC%8B%9C)_%EA%B1%B4%EB%AC%BC_%EC%A0%84%EA%B2%BD.jpg",
+            **CC0_LICENSE,
+        },
+        "chart": ARTICLE_CHARTS["gyeonggi-library-trend-2022-2026"],
+    },
+    "jeju-stone-museum": {
+        "key": "jeju-stone-museum",
+        "src": "/article-media/jeju-stone-museum.jpg",
+        "alt": "제주돌문화공원 제주돌박물관",
+        "credit": "제주시 제주돌박물관 · 2022년 촬영",
+        "kind": "photo",
+        "attribution": {
+            "author": "Bernard Gagnon",
+            "source_url": "https://commons.wikimedia.org/wiki/File:Jeju_Stone_Museum_01.jpg",
+            **CC0_LICENSE,
+        },
+        "chart": ARTICLE_CHARTS["jeju-culture-by-type-2026"],
+    },
+}
+
+
+def create_draft(slug, title, author, evidence_ids, *, editorial=None, cover_key=None, base_version=None):
+    cover = ARTICLE_COVERS.get(cover_key)
+    if cover_key is not None and cover is None:
+        raise ValueError("등록된 기사 대표 이미지를 선택하세요.")
     if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug) or len(slug) > 80:
         raise ValueError("기사 slug는 80자 이하 영문 소문자·숫자·하이픈으로 입력하세요.")
     if not 0 < len(author.strip()) <= 80 or not 0 < len(title.strip()) <= 180:
@@ -27,6 +102,11 @@ def create_draft(slug, title, author, evidence_ids, *, editorial=None, base_vers
             cursor.execute(
                 "INSERT INTO article_workspace (article_version_id,deck,body,caption) VALUES (%s,%s,%s,%s)",
                 (version_id, editorial["deck"], editorial["body"], editorial["caption"]),
+            )
+        if cover:
+            cursor.execute(
+                "INSERT INTO article_cover (article_version_id,image) VALUES (%s,%s)",
+                (version_id, json.dumps(cover, ensure_ascii=False)),
             )
         audit(cursor, author, "revision" if base_version is not None else "draft", version_id)
         return version_id
@@ -57,6 +137,10 @@ def manifest_for(cursor, article):
     editorial = {field: article.get(field) or "" for field in ("deck", "body", "caption")}
     if any(editorial.values()):
         manifest["editorial"] = editorial
+    cursor.execute("SELECT image FROM article_cover WHERE article_version_id=%s", (article["id"],))
+    cover = cursor.fetchone()
+    if cover:
+        manifest["cover"] = json.loads(cover["image"])
     return manifest
 
 
@@ -174,7 +258,7 @@ def factcheck(version_id, reviewer, checked_evidence_ids, copy_checked):
             raise ValueError("작성자와 검수자는 달라야 합니다.")
         manifest = manifest_for(cursor, {**article, **workspace})
         check_evidence(manifest, checked_evidence_ids)
-        if manifest.get("editorial") and not copy_checked:
+        if (manifest.get("editorial") or manifest.get("cover")) and not copy_checked:
             raise ValueError("부제·본문·캡션의 문장도 원자료와 대조하세요.")
         cursor.execute(
             """INSERT INTO article_workspace (article_version_id,checked_manifest,checked_by,checked_at)
@@ -214,7 +298,7 @@ def approve(version_id, reviewer, checked_evidence_ids=None, *, require_factchec
         manifest = manifest_for(cursor, {**row, **workspace})
         if checked_evidence_ids is not None:
             check_evidence(manifest, checked_evidence_ids)
-        if require_factcheck or manifest.get("editorial"):
+        if require_factcheck or manifest.get("editorial") or manifest.get("cover"):
             snapshot = workspace.get("checked_manifest")
             if not snapshot or json.loads(snapshot) != manifest:
                 raise ValueError("현재 버전의 팩트체크를 완료하세요.")

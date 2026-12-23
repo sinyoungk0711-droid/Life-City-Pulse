@@ -20,9 +20,40 @@ class Health(BaseModel):
     status: Literal["ready"]
 
 
-class ArticleSummary(BaseModel):
+class ArticleTitle(BaseModel):
     slug: str
     title: str
+
+
+CoverKey = Annotated[str, StringConstraints(max_length=80, pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")]
+
+
+class PhotoAttribution(BaseModel):
+    author: str
+    source_url: str
+    license_name: str
+    license_url: str
+
+
+class ArticleImage(BaseModel):
+    key: CoverKey
+    src: str
+    alt: str
+    credit: str
+    kind: Literal["illustration", "chart", "photo"] = "illustration"
+    attribution: PhotoAttribution | None = None
+
+
+class ArticleCover(ArticleImage):
+    chart: ArticleImage | None = None
+
+
+class ArticleSummary(ArticleTitle):
+    summary: str | None
+    published_at: datetime | None
+    byline: str | None = None
+    written_at: datetime | None = None
+    cover: ArticleImage | None = None
 
 
 class Release(BaseModel):
@@ -123,11 +154,12 @@ class EditorialCopy(BaseModel):
     caption: Annotated[str, StringConstraints(strip_whitespace=True, max_length=240)] = ""
 
 
-class Article(ArticleSummary):
+class Article(ArticleTitle):
     id: int
     dataset_version: str
     blocks: list[ArticleBlock]
     editorial: EditorialCopy | None = None
+    cover: ArticleCover | None = None
     exports_available: bool
     p3_media_available: bool = False
     published_at: Annotated[datetime, WithJsonSchema({

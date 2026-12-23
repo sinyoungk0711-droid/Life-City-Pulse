@@ -3,10 +3,10 @@ import { useEffect, useRef } from 'react'
 export const screenGroups = [
   { name: '공개 웹', items: [
     ['UI-01', '메인 홈', '/'],
-    ['UI-02', '카테고리', '/category'],
+    ['UI-02', '생활문화', '/category'],
     ['UI-03', '기사 상세', '/article'],
-    ['UI-04', '탐사보도', '/investigations'],
-    ['UI-05', 'Data Lab', '/data-lab'],
+    ['UI-04', '스토리랩', '/investigations'],
+    ['UI-05', '데이터 저널리즘', '/data-lab'],
     ['UI-06', '검색', '/search'],
     ['UI-07', '로그인', '/login'],
     ['UI-08', '회원가입', '/signup'],

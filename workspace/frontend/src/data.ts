@@ -24,12 +24,28 @@ export type Evidence = {
   locations: Array<{ sheet: string; rows: [number, number][] }>
   sources: Array<{ filename: string; publisher: string; source_url: string; sha256: string }>
 }
-export type Releases = { articles: Array<{ slug: string; title: string }> }
+export type ArticleSummary = {
+  slug: string
+  title: string
+  summary?: string | null
+  published_at: string | null
+  byline?: string | null
+  written_at?: string | null
+  cover?: ArticleImage | null
+}
+export type Releases = { articles: ArticleSummary[] }
 export type ArticleCopy = { deck: string; body: string; caption: string }
+export type ArticleImage = {
+  key: string; src: string; alt: string; credit: string; kind?: 'illustration' | 'chart' | 'photo'
+  attribution?: { author: string; source_url: string; license_name: string; license_url: string } | null
+}
+export type ArticleMedia = ArticleImage & { chart?: ArticleImage | null }
 export type Article = {
   editorial: ArticleCopy | null
+  cover: ArticleMedia | null
   id: number
   title: string
+  published_at: string
   exports_available: boolean
   p3_media_available: boolean
   blocks: Array<{ text: string; evidence_id: string }>

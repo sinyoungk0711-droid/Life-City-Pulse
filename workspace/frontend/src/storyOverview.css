@@ -1,0 +1,26 @@
+.overview-location { display: flex; align-items: center; justify-content: space-between; gap: 15px; min-height: 50px; border-bottom: 1px solid var(--rule); font-size: .78rem; font-weight: 800; }
+.overview-location nav { display: flex; gap: 8px; color: var(--green); letter-spacing: .06em; }
+.overview-location a { text-decoration: none; }
+.overview-location a:hover { text-decoration: underline; }
+.overview-location > span { color: #6c5136; white-space: nowrap; }
+.overview-hero { display: grid; grid-template-columns: minmax(0, .94fr) minmax(0, 1.06fr); align-items: center; gap: clamp(24px, 3vw, 48px); margin-top: 15px; }
+.overview-hero h1 { font-size: clamp(2.5rem, 4.7vw, 4.7rem); line-height: 1.17; letter-spacing: -.085em; font-weight: 900; }
+.overview-hero h1 em { color: var(--green); font-style: normal; }
+.overview-intro { max-width: 31rem; margin: 13px 0 15px; color: #405561; font-size: .97rem; word-break: keep-all; }
+.overview-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.overview-note { display: flex; align-items: center; gap: 10px; margin-top: 12px; color: var(--muted); font-size: .79rem; font-weight: 750; }
+.overview-note::before { content: ""; width: 18px; height: 1px; background: #4c9c89; }
+.overview-cover { position: relative; min-width: 0; aspect-ratio: 1.66; overflow: hidden; border-radius: 5px; background: #edf2f0; }
+.overview-cover img { width: 100%; height: 100%; display: block; object-fit: cover; object-position: center 50%; }
+.overview-cover figcaption { position: absolute; bottom: 0; right: 0; padding: 8px 11px; background: #152938eb; color: #fff; font-size: .76rem; }
+.overview-report-intro { max-width: 56rem; color: var(--muted); }
+.overview-report-intro + .overview-report-intro { margin-top: 7px; }
+.overview-published { margin-top: 13px; padding: 20px; border: 1px solid var(--rule); border-radius: 11px; }
+@media (max-width: 760px) {
+  .overview-location { min-height: 44px; }
+}
+@media (max-width: 620px) {
+  .overview-hero { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .overview-hero h1 { font-size: clamp(2.35rem, 9vw, 3.8rem); line-height: 1.1; }
+  .overview-cover { aspect-ratio: 1.75; }
+}

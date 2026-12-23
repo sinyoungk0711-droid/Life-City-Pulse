@@ -216,6 +216,16 @@
             "title": "Blocks",
             "type": "array"
           },
+          "cover": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArticleCover"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "dataset_version": {
             "title": "Dataset Version",
             "type": "string"
@@ -290,20 +300,188 @@
         "title": "ArticleBlock",
         "type": "object"
       },
-      "ArticleSummary": {
+      "ArticleCover": {
         "properties": {
-          "slug": {
-            "title": "Slug",
+          "alt": {
+            "title": "Alt",
             "type": "string"
           },
-          "title": {
-            "title": "Title",
+          "attribution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhotoAttribution"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "chart": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArticleImage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "credit": {
+            "title": "Credit",
+            "type": "string"
+          },
+          "key": {
+            "maxLength": 80,
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "default": "illustration",
+            "enum": [
+              "illustration",
+              "chart",
+              "photo"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "src": {
+            "title": "Src",
             "type": "string"
           }
         },
         "required": [
+          "key",
+          "src",
+          "alt",
+          "credit"
+        ],
+        "title": "ArticleCover",
+        "type": "object"
+      },
+      "ArticleImage": {
+        "properties": {
+          "alt": {
+            "title": "Alt",
+            "type": "string"
+          },
+          "attribution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhotoAttribution"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "credit": {
+            "title": "Credit",
+            "type": "string"
+          },
+          "key": {
+            "maxLength": 80,
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "default": "illustration",
+            "enum": [
+              "illustration",
+              "chart",
+              "photo"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "src": {
+            "title": "Src",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "src",
+          "alt",
+          "credit"
+        ],
+        "title": "ArticleImage",
+        "type": "object"
+      },
+      "ArticleSummary": {
+        "properties": {
+          "byline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Byline"
+          },
+          "cover": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArticleImage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "written_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Written At"
+          }
+        },
+        "required": [
           "slug",
-          "title"
+          "title",
+          "summary",
+          "published_at"
         ],
         "title": "ArticleSummary",
         "type": "object"
@@ -409,6 +587,19 @@
       },
       "DraftInput": {
         "properties": {
+          "cover_key": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Key"
+          },
           "editorial": {
             "$ref": "#/components/schemas/EditorialCopy"
           },
@@ -1121,6 +1312,34 @@
         "title": "P3Bundle",
         "type": "object"
       },
+      "PhotoAttribution": {
+        "properties": {
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "license_name": {
+            "title": "License Name",
+            "type": "string"
+          },
+          "license_url": {
+            "title": "License Url",
+            "type": "string"
+          },
+          "source_url": {
+            "title": "Source Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "author",
+          "source_url",
+          "license_name",
+          "license_url"
+        ],
+        "title": "PhotoAttribution",
+        "type": "object"
+      },
       "Quality": {
         "properties": {
           "category_count": {
@@ -1253,6 +1472,16 @@
               }
             ],
             "title": "Checked By"
+          },
+          "cover": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArticleCover"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "dataset_version": {
             "title": "Dataset Version",
@@ -2851,6 +3080,46 @@
           }
         },
         "summary": "시설 수와 인구 10만 명당 지표"
+      }
+    },
+    "/api/newsroom/covers": {
+      "get": {
+        "operationId": "article_covers_api_newsroom_covers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ArticleCover"
+                  },
+                  "title": "Response Article Covers Api Newsroom Covers Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "DB 또는 데이터셋 사용 불가"
+          }
+        },
+        "security": [
+          {
+            "NewsroomAccessKey": []
+          }
+        ],
+        "summary": "선택할 수 있는 기사 대표 이미지",
+        "tags": [
+          "로컬 뉴스룸"
+        ]
       }
     },
     "/api/newsroom/dashboard": {

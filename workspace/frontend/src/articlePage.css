@@ -1,0 +1,44 @@
+.story-article-path, .story-article, .story-article-cover, .story-article-end { width: min(100%, 1130px); margin-inline: auto; }
+.story-article-path { display: flex; align-items: center; gap: 8px; margin-bottom: 15px; color: var(--muted); font-size: .86rem; }
+.story-article-path a { color: var(--green); font-weight: 800; text-decoration: none; }
+.story-article-path a:hover { text-decoration: underline; }
+.story-article-cover img { display: block; width: 100%; height: clamp(200px, 28vw, 345px); object-fit: cover; object-position: center 52%; border-radius: 5px; }
+.story-article-cover.article-cover-chart img { height: auto; max-height: 560px; object-fit: contain; background: #f4f8f6; }
+.story-article-cover figcaption { margin-top: 6px; color: var(--muted); text-align: right; font-size: .76rem; }
+.story-article-header { padding: clamp(23px, 4.2vw, 46px) 0 24px; border-bottom: 2px solid var(--green); }
+.story-article-topic { color: var(--green); font-size: .86rem; font-weight: 800; }
+.story-article-header h1 { max-width: 965px; margin: 8px 0 13px; color: var(--ink); font-size: clamp(2rem, 4.25vw, 3.9rem); font-weight: 900; letter-spacing: -.065em; line-height: 1.15; overflow-wrap: anywhere; word-break: keep-all; }
+.story-article-lead { max-width: 750px; color: var(--muted); font-size: clamp(1.02rem, 2vw, 1.25rem); line-height: 1.64; word-break: keep-all; }
+.story-article-meta { margin-top: 15px; color: var(--green); font-size: .83rem; font-weight: 750; }
+.story-article-layout { display: grid; grid-template-columns: minmax(0, 760px) minmax(150px, 215px); justify-content: space-between; gap: clamp(24px, 5vw, 72px); }
+.story-article-aside { grid-column: 2; grid-row: 1; min-width: 0; }
+.story-article-aside nav { position: sticky; top: 24px; margin-top: 27px; padding: 0 0 5px 16px; border-left: 2px solid var(--rule); }
+.story-article-aside p { color: var(--ink); font-size: .87rem; font-weight: 800; }
+.story-article-aside ul { display: grid; gap: 5px; margin: 9px 0 0; padding: 0; list-style: none; }
+.story-article-aside a { color: var(--green); font-size: .88rem; text-underline-offset: 3px; }
+.story-article-prose { grid-column: 1; grid-row: 1; min-width: 0; margin-top: 27px; color: #203848; font-size: clamp(1rem, 1.4vw, 1.1rem); line-height: 1.85; }
+.story-article-prose section { scroll-margin-top: 24px; }
+.story-article-prose section + section { margin-top: 30px; padding-top: 22px; border-top: 1px solid var(--rule); }
+.story-article-prose h2 { margin-bottom: 8px; color: var(--ink); font-size: clamp(1.3rem, 2.4vw, 1.75rem); line-height: 1.35; letter-spacing: -.045em; }
+.story-article-prose p + p { margin-top: 12px; }
+.story-article-prose > .work-fact, .story-article-prose > .work-preview { margin-top: 17px; }
+.story-article-published { max-width: 760px; }
+.story-article-chart { margin-block: 18px 12px; padding: 15px 15px 10px; border: 1px solid var(--rule); border-radius: 5px; background: #f6faf8; }
+.story-article-chart h3 { color: var(--ink); font-size: clamp(1rem, 1.8vw, 1.17rem); line-height: 1.45; }
+.story-article-chart .chart-canvas { height: clamp(350px, 46vw, 435px); }
+.story-article-chart figcaption { border-top: 1px solid var(--rule); padding-top: 6px; color: var(--muted); font-size: .76rem; }
+.story-article-table { margin: 12px 0; font-size: .9rem; }
+.story-article-table summary { cursor: pointer; color: var(--green); font-weight: 800; }
+.story-article-table > div { overflow-x: auto; }
+.story-article-table table { width: 100%; min-width: 320px; margin-top: 7px; border-collapse: collapse; }
+.story-article-table th, .story-article-table td { border-bottom: 1px solid var(--rule); padding: 4px 7px; text-align: left; }
+.story-article-equation { padding: 9px 12px; border-left: 3px solid var(--green); background: #eff6f2; font-weight: 750; }
+.story-article-link { display: inline-flex; align-items: center; gap: 8px; color: var(--green); font-size: .9rem; font-weight: 800; text-underline-offset: 4px; }
+.story-article-end { border-top: 1px solid var(--rule); margin-top: 32px; padding-top: 16px; }
+@media (max-width: 740px) {
+  .story-article-layout { display: block; }
+  .story-article-aside nav { position: static; margin-top: 17px; }
+  .story-article-aside ul { display: flex; flex-wrap: wrap; gap: 4px 15px; }
+  .story-article-header { padding-bottom: 18px; }
+  .story-article-cover img { object-position: 51% center; }
+}

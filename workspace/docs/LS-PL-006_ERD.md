@@ -147,6 +147,8 @@ stateDiagram-v2
 `article_workspace.article_version_id`는 기사 버전과 1대1로 연결된다. `deck`, `body`, `caption`은 해당 버전의 편집 원고다. `hold_reason`은 검수 보류 사유를, `checked_manifest`, `checked_by`, `checked_at`은 팩트체크 당시 원고와 근거를 기록한다. 보류 시 팩트체크 기록을 초기화하고, 수정 시 새 기사 버전을 만든다. 승인 시점의 스냅샷은 기존 `article_verification`에 유지한다. [004_newsroom.sql](../db/004_newsroom.sql)
 
 
+`article_cover.article_version_id`는 기사 버전과 1대1로 연결된다. 선택된 대표 이미지의 자산 식별자, 경로, 대체 텍스트, 출처 표기를 `image`에 저장한다. 이미지는 원고·근거와 함께 승인 스냅샷에 포함된다. [008_article_cover.sql](../db/008_article_cover.sql)
+
 ### 공개 웹과 운영 데이터
 
 `reader_account`와 `reader_session`은 독자 계정과 만료되는 세션을 연결한다. `work_item`은 취재와 사업 기록을 종류로 구분한다. `platform_run`은 근거 처리와 품질 검사 결과를 데이터 버전과 함께 보관한다. `platform_audit`은 편집·운영 작업의 역할과 대상을 기록한다. `daily_activity`는 날짜와 활동별 합계만 저장한다. [005_platform.sql](../db/005_platform.sql)

@@ -51,6 +51,19 @@ CREATE TABLE IF NOT EXISTS platform_audit (
   created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
 );
 
+-- Expose only public bylines and the original writing date for published work.
+CREATE OR REPLACE SQL SECURITY DEFINER VIEW public_article_editorial AS
+SELECT a.id,
+       CASE WHEN a.author='reporter' THEN 'Story Lab 편집팀' END AS byline,
+       (SELECT MIN(log.created_at)
+          FROM article_version v
+          JOIN platform_audit log ON log.subject=CAST(v.id AS CHAR)
+                                AND log.action IN ('draft','revision')
+         WHERE v.slug=a.slug AND v.dataset_version=a.dataset_version
+           AND v.state IN ('published','superseded')) AS written_at
+  FROM article_version a
+ WHERE a.state='published';
+
 CREATE TABLE IF NOT EXISTS daily_activity (
   day DATE NOT NULL,
   event VARCHAR(30) CHARACTER SET ascii NOT NULL,

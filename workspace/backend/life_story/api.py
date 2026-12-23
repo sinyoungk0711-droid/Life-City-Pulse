@@ -95,9 +95,18 @@ def health():
 def release():
     with database() as cursor:
         dataset = require_dataset(cursor)
-        cursor.execute("SELECT slug, title FROM public_article WHERE dataset_version=%s",
-                       (dataset["version"],))
+        cursor.execute(
+            """SELECT a.slug, a.title, a.published_at, e.byline, e.written_at,
+                      CASE WHEN JSON_TYPE(JSON_EXTRACT(a.manifest, '$.editorial.deck'))='STRING'
+                           THEN JSON_UNQUOTE(JSON_EXTRACT(a.manifest, '$.editorial.deck')) END AS summary,
+                      JSON_EXTRACT(a.manifest, '$.cover') AS cover
+               FROM public_article a LEFT JOIN public_article_editorial e ON e.id=a.id
+               WHERE a.dataset_version=%s ORDER BY a.published_at DESC, a.id DESC""",
+            (dataset["version"],),
+        )
         published = cursor.fetchall()
+    for item in published:
+        item["cover"] = json.loads(item["cover"]) if item["cover"] else None
     return {"dataset": dataset, "articles": published, "stage": "data-preview"}
 
 
@@ -235,6 +244,7 @@ def article(slug: str):
     row, manifest = published_article(slug)
     return {
         **row, "editorial": manifest.get("editorial") if manifest is not None else None,
+        "cover": manifest.get("cover") if manifest is not None else None,
         "exports_available": manifest is not None,
         "p3_media_available": bound_p3_bundle(row, manifest) is not None,
     }

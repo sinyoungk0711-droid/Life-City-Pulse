@@ -20,7 +20,7 @@ API 런타임 버전은 `0.8.0`이며 기본 주소는 `http://127.0.0.1:8000`�
 | P3 설계 ID | GET 경로 | 성공 응답 | 주된 오류 |
 | --- | --- | --- | --- |
 | P08 | `/api/health` | `200` `{status: 'ready'}`. DB 접속과 데이터 버전 등록을 확인한다. | `503` |
-| P01 | `/api/releases/current` | `200` `dataset`, `articles[]`의 `slug`·`title`, `stage='data-preview'`. 공개 기사 0건이면 빈 배열이다. | `503` |
+| P01 | `/api/releases/current` | `200` `dataset`, `articles[]`의 `slug`·`title`·`summary`·`published_at`, `stage='data-preview'`. 최신 발행순으로 반환하며 승인본에 부제가 없으면 `summary`는 `null`이다. `byline`은 공개용 편집팀 이름이며 내부 계정 식별자는 제공하지 않는다. `written_at`은 해당 데이터 버전에서 발행된 원고의 최초 작성 또는 개정 기록 시각(UTC)이다. 작성 기록이 없으면 `null`이다. 공개 기사 0건이면 빈 배열이다. | `503` |
 | P02 | `/api/filters` | `200` `dataset`, `regions[]`, `categories[]`. 각 선택 항목은 `code`, `name`이며 코드 순으로 반환한다. | `503` |
 | P03 | `/api/metrics` | `200` `version`, `metric`, `rows[]`. 유효한 코드 조합에 해당 행이 없으면 빈 배열이다. | `422`, `503` |
 | P04 | `/api/evidence/{evidence_id}` | `200` `row`, `version`, `sources[]`, `locations[]`, `formula`. 근거는 현재 버전에서 조회한다. | `404`, `503` |
@@ -112,7 +112,7 @@ Invoke-WebRequest "$api/exports/metrics.csv?$query" -OutFile 'culture-gap.csv'
 | GET `/api/newsroom/session` | 작성자·편집자 | 접속 키와 역할 확인 |
 | GET `/api/newsroom/dashboard` | 작성자·편집자 | 기사 수, 서비스 지역 수, 최신 작업 기사와 최근 기사 상태 |
 | GET `/api/newsroom/versions` | 작성자·편집자 | 최근 50개 버전과 이전 목록 커서 반환. state로 필터 |
-| POST `/api/newsroom/versions` | 작성자 | `slug`, `title`, `evidence_ids`, `editorial`로 새 초안 저장, 201 |
+| POST `/api/newsroom/versions` | 작성자 | `slug`, `title`, `evidence_ids`, `editorial`, 선택 항목 `cover_key`로 새 초안 저장, 201 |
 | GET `/api/newsroom/versions/{version_id}` | 작성자·편집자 | 근거 재검산, 기사 문장과 상태 조회 |
 | POST `/api/newsroom/versions/{version_id}/revisions` | 작성자 | 최신 버전에서 수정된 제목·근거·편집 원고를 별도 버전으로 생성, 201 |
 | POST `/api/newsroom/versions/{version_id}/factcheck` | 편집자 | `checked_evidence_ids`와 `copy_checked`로 팩트체크 기록, 204 |
@@ -122,7 +122,7 @@ Invoke-WebRequest "$api/exports/metrics.csv?$query" -OutFile 'culture-gap.csv'
 
 키가 없거나 일치하지 않으면 401, 역할이 맞지 않으면 403을 반환한다. 최신 버전이나 승인 조건을 충족할 수 없는 상태에는 409를 반환한다. 공개 기사 조회에는 발행 상태의 버전만 포함된다.
 
-`editorial`은 `deck`, `body`, `caption`을 받는다. 공개 기사에는 승인된 스냅샷의 편집 원고가 제공된다. 이전 클라이언트는 편집 원고가 없는 기존 초안에 한해 승인 API 본문에 근거 체크 ID 목록을 보낼 수 있다.
+`editorial`은 `deck`, `body`, `caption`을 받는다. 초안 및 개정판은 `GET /api/newsroom/covers`에서 조회한 대표 이미지의 `key`를 선택 항목 `cover_key`로 보낸다. 뉴스룸 검토와 공개 기사 상세의 `cover`에는 `key`, `src`, `alt`, `credit`, `kind`(예시 이미지 또는 데이터 그래픽)이 제공된다. 사진에는 촬영자, 원본 출처, 라이선스 링크를 담은 `attribution`이 제공된다. 대표 사진과 함께 저장한 보도 그래픽은 기사 상세의 `cover.chart`로 제공된다. 공개 기사 목록은 대표 이미지를 `cover`에 제공한다. 이미지가 없으면 `null`이다. 공개 기사에는 승인 당시의 원고와 이미지 출처가 제공된다. 원고나 대표 이미지가 있는 버전은 팩트체크 때 `copy_checked` 확인이 필요하다.
 
 
 ## 독자 계정과 업무 공간 API

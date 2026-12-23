@@ -1,20 +1,20 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowRight, ChevronRight, CircleDot, CircleHelp, Columns3, Download, ExternalLink, List, X } from 'lucide-react'
+import { ArrowRight, ChartNoAxesColumnIncreasing, CircleHelp, Download, X } from 'lucide-react'
 import { Chart, chartNames, type ChartKind } from './charts'
-import { get, number, type Article, type Evidence, type FactSheet, type Filters, type Metric, type Releases, type Row } from './data'
+import { get, number, type Article, type ArticleSummary, type Evidence, type FactSheet, type Filters, type Metric, type Releases, type Row } from './data'
+import { HomeStoryLab } from './homeStoryLab'
 import { Newsroom } from './newsroom'
-import { ArticleBody, PublicFooter, PublicHeader, PublicPage } from './public'
+import { ArticleBody } from './articlePage'
+import { CultureMethods, CultureShortcuts, NeighborhoodDirectory } from './cultureSections'
+import { PublicFooter, PublicHeader, PublicPage } from './public'
 import { articlePath, recordEvent } from './platform'
+import { museumPhoto, publishedCover } from './storyImages'
 import './styles.css'
+import './home.css'
 
 const emptyRows: Row[] = []
 const chartKeys = Object.keys(chartNames) as ChartKind[]
-const shortcuts = [
-  { target: '#explore', icon: Columns3, label: '지역별 데이터', detail: '17개 시·도 비교·정렬' },
-  { target: '#method', icon: List, label: '출처와 계산 방법', detail: '원자료 확인 항목과 산식' },
-  { target: '#limits', icon: CircleDot, label: '데이터의 한계', detail: '이동시간·교통 등 추가 확인 항목' },
-]
 
 function useApi<T>(path: string | null) {
   const [state, setState] = useState<{ path: string; data?: T; error?: string }>()
@@ -30,11 +30,29 @@ function useApi<T>(path: string | null) {
   return { data: result?.data, error: result?.error, pending: path !== null && !result }
 }
 
-const services = [
-  ['Culture Gap', '문화 격차'], ['Culture Planner', '문화생활'], ['Local Story Lab', '지역 이야기'],
-  ['Life Price', '생활물가'], ['Policy Lens', '생활정책'], ['Fact Lens', '근거 검증'],
-  ['Life Flow', '도시 이동'], ['Book Pulse', '독서문화'], ['City Pulse', '지역 변화'],
-]
+function HomeCultureCard({ article }: { article: ArticleSummary }) {
+  const [failedImage, setFailedImage] = useState<string>()
+  const needsDetails = article.summary === undefined || article.cover === undefined
+  const details = useApi<Article>(needsDetails ? '/stories/' + encodeURIComponent(article.slug) : null)
+  const cover = article.cover === undefined ? details.data?.cover ?? publishedCover(article) : article.cover
+  const image = cover?.src && cover.src !== failedImage ? cover : museumPhoto
+  const summary = article.summary === undefined ? details.data?.editorial?.deck : article.summary
+  const titleId = 'culture-card-' + article.slug
+
+  return <li>
+    <a className="home-culture-card" href={articlePath(article.slug)} aria-labelledby={titleId}>
+      <figure className="home-culture-image">
+        <img src={image.src} alt={image.alt} width={360} height={203} loading="lazy"
+          onError={image.src === museumPhoto.src ? undefined : () => setFailedImage(image.src)} />
+        {image === museumPhoto && <figcaption>{image.credit}</figcaption>}
+      </figure>
+      <div className="home-culture-copy">
+        <h3 id={titleId}>{article.title}</h3>
+        {summary && <p>{summary}</p>}
+      </div>
+    </a>
+  </li>
+}
 
 function App() {
   const filters = useApi<Filters>('/filters')
@@ -42,7 +60,8 @@ function App() {
   const [evidence, setEvidence] = useState<string | null>(null)
   const [story, setStory] = useState<string | null>(() => new URLSearchParams(window.location.search).get('article'))
   const [retry, setRetry] = useState(0)
-  const featured = releases.data?.articles.find(article => article.slug === 'culture-gap')
+  const publishedStories = releases.data?.articles ?? []
+  const latestStories = publishedStories.slice(0, 3)
 
   useEffect(() => { recordEvent('home_view') }, [])
 
@@ -53,81 +72,62 @@ function App() {
 
   return <>
     <PublicHeader path="/" />
-    <main id="top">
-      <div className="home-bar" id="culture">
-        <nav aria-label="현재 위치"><a href="#report">탐사보도</a><span aria-hidden="true">/</span><a href="#culture">생활문화</a></nav>
-        <span>문화시설 데이터</span>
-      </div>
-      <section className="hero" aria-labelledby="hero-title">
-        <div className="hero-content">
-          <h1 id="hero-title">우리 지역에는<br />문화시설이<br /><em>얼마나 있을까?</em></h1>
-          <p className="intro">전국 17개 시·도, 같은 기준으로 살펴본 문화시설 공급. 인구 10만 명당 몇 곳인지 우리 지역의 값을 비교해 보세요.</p>
-          <div className="hero-actions">
-            <a className="hero-button primary" href={featured ? articlePath(featured.slug) : '/article'}>기사 읽기</a>
-            <a className="hero-button secondary" href="#explore">지역 비교</a>
-          </div>
-          <p className="hero-note">전국 17개 시·도 · 생활문화 데이터</p>
+    <main id="top" className="home-editorial">
+      <div className="home-front" id="culture">
+        <HomeStoryLab articles={publishedStories} />
+        <section className="home-culture" aria-labelledby="home-culture-title">
+          <div className="home-column-heading"><h2 id="home-culture-title" lang="en">Local Culture</h2></div>
+          {releases.pending && <p className="home-culture-status" role="status">생활문화 기사를 불러오는 중입니다.</p>}
+          {releases.error && <p className="home-culture-status" role="alert">생활문화 기사를 불러오지 못했습니다.</p>}
+          {releases.data?.articles.length === 0 && <p className="home-culture-status">발행된 생활문화 기사가 없습니다.</p>}
+          {latestStories.length > 0 && <ul className="home-culture-list" role="list">
+            {latestStories.map(article => <HomeCultureCard key={article.slug} article={article} />)}
+          </ul>}
+          <a className="home-section-link" href="/category"><span><strong>생활문화 모아보기</strong></span><ArrowRight size={16} aria-hidden="true" /></a>
+          <a className="home-section-link" href="/data-lab?scope=library"><span><strong>공공도서관 10년 추세</strong></span><ArrowRight size={16} aria-hidden="true" /></a>
+        </section>
+        <div className="home-desk">
+          <section aria-labelledby="home-data-title">
+            <div className="home-column-heading"><h2 id="home-data-title" lang="en">Data Journalism</h2></div>
+            <a className="home-data-card" href="/data-lab">
+              <ChartNoAxesColumnIncreasing size={33} strokeWidth={1.45} aria-hidden="true" />
+              <p>지역별 공공데이터를 비교하고, 수치의 계산 방법과 원자료를 확인합니다.</p>
+              <span>데이터 저널리즘 열기 <ArrowRight size={16} aria-hidden="true" /></span>
+            </a>
+          </section>
+          <section className="home-latest" aria-labelledby="home-latest-title">
+            <h2 id="home-latest-title">발행 기사</h2>
+            {releases.pending && <p role="status">발행 기사를 불러오는 중입니다.</p>}
+            {releases.error && <p className="message" role="alert">발행 기사 목록을 불러오지 못했습니다.</p>}
+            {releases.data?.articles.length === 0 && <p>편집 승인을 마친 기사가 이곳에 표시됩니다.</p>}
+            {latestStories.length > 0 && <ul>{latestStories.map(article => <li key={article.slug}>
+              <a href={articlePath(article.slug)}>{article.title}</a>
+            </li>)}</ul>}
+          </section>
         </div>
-        <figure className="hero-image">
-          <img src="/culture-library.jpg" width="1320" height="880" alt="은행나무 옆에 자리한 지역 공공도서관 예시" />
-          <figcaption>AI 생성 이미지 · 문화시설 예시</figcaption>
-        </figure>
-      </section>
-      <nav className="quick-links" aria-label="대표 기사 탐색">
-        {shortcuts.map(({ target, icon: Icon, label, detail }) => <a key={target} href={target}>
-          <span className="quick-icon"><Icon size={16} aria-hidden="true" /></span>
-          <span><strong>{label}</strong><small>{detail}</small></span>
-          <ChevronRight className="quick-arrow" size={14} aria-hidden="true" />
-        </a>)}
-      </nav>
-      <section className="section" id="report">
-        <div className="section-title"><p className="eyebrow">탐사보도 · 생활문화</p><h2>문화시설 공급량을 어떻게 비교했을까?</h2></div>
-        <p className="report-intro">지역마다 인구가 달라 시설 수만으로는 비교하기 어렵습니다. Culture Gap은 같은 인구 기준으로 전국 17개 시·도를 비교하고, 각 수치의 산식과 공식 출처를 함께 보여줍니다.</p>
-        {releases.pending && <p role="status">발행 기사를 불러오는 중입니다.</p>}
-        {releases.error && <p className="message" role="alert">{releases.error}</p>}
-        {releases.data?.articles.length === 0 && <p className="report-intro">발행된 기사는 편집 승인 후 이곳에 표시됩니다.</p>}
-        {!!releases.data?.articles.length && <div className="published"><h3>발행 기사</h3>
-          <ul className="entry-list">{releases.data.articles.map(article => <li key={article.slug}>
-            <a className="link-button" href={articlePath(article.slug)}>{article.title} <ArrowRight size={15} aria-hidden="true" /></a>
-          </li>)}</ul>
-        </div>}
+      </div>
+      <section className="section home-reading" id="report" aria-labelledby="home-reading-title">
+        <div className="home-section-heading"><h2 id="home-reading-title">문화시설 보도의 근거</h2>
+          <a href="/article" className="home-text-link">데이터 해설 읽기 <ArrowRight size={16} aria-hidden="true" /></a>
+        </div>
+        <CultureShortcuts />
       </section>
       <section className="section" id="explore">
-        <div className="section-title"><p className="eyebrow">Culture Gap</p><h2>지역별 문화시설 비교</h2>
-          <p>기간, 시·도, 시설 유형을 선택해 비교하세요. 데이터는 검토용이며 정식 기사 발행은 편집 승인 후 진행합니다.</p>
+        <div className="section-title home-section-heading"><div><h2>지역별 문화시설 비교</h2>
+          <p>기간, 시·도, 시설 유형을 선택해 비교하세요.</p></div>
+          <a className="home-text-link" href="/data-lab#data-sources">비교 자료와 출처 <ArrowRight size={16} aria-hidden="true" /></a>
         </div>
         {filters.error && <p className="message" role="alert">{filters.error} API와 MySQL을 확인한 뒤 페이지를 새로고침하세요.</p>}
         {filters.pending && <p role="status">분석 자료를 불러오는 중입니다.</p>}
         {filters.data && <Explore key={retry} settings={filters.data} initialRegion="" onEvidence={showEvidence}
           reset={() => setRetry(value => value + 1)} />}
       </section>
-      <section className="section method" id="method">
-        <div className="section-title"><p className="eyebrow">방법과 출처</p><h2>수치는 어떻게 계산했을까?</h2></div>
-        <div className="method-grid">
-          <article><h3>같은 기준으로 비교</h3><p>각 연도 1월 1일 문화시설을 직전 12월 말 주민등록 인구와 연결했습니다. 주민등록 인구에는 외국인이 포함되지 않습니다.</p><p className="formula">문화시설 수 ÷ 주민등록 인구 × 100,000</p></article>
-          <article id="limits"><h3>해석의 범위</h3><p>이 지표는 인구 대비 시설 공급량입니다. 교통·운영시간·비용·이용 경험을 알아보려면 별도 자료와 취재가 필요합니다.</p>
-            <ul className="source-links">
-              <li><a href="https://www.mcst.go.kr/site/s_policy/dept/deptView.jsp?pSeq=2208">문화체육관광부 문화기반시설 총람 <ExternalLink size={13} aria-hidden="true" /></a></li>
-              <li><a href="https://jumin.mois.go.kr/">행정안전부 주민등록 인구통계 <ExternalLink size={13} aria-hidden="true" /></a></li>
-            </ul></article>
-        </div>
-      </section>
-      <section className="section" id="platform">
-        <div className="section-title">
-          <p className="eyebrow">공공데이터 · 지역경제 · 데이터 저널리즘</p>
-          <h2>우리 동네 생활 관측소</h2>
-          <p>지역별 기후·교통·생활·물가 등 주요 생활 지표의 변화를 자동으로 분석해 뉴스로 전달하는 것을 목표로 합니다. Culture Gap에서 전국 17개 시·도의 문화시설 공급량을 비교할 수 있습니다.</p>
-        </div>
-        <div className="service-grid">{services.map(([name, description], index) =>
-          <article className={index === 0 ? 'service live' : 'service'} key={name}>
-            <div><h3>{name}</h3><p>{description}</p></div>
-            {index === 0 ? <a href="#explore">데이터랩 열기 <ArrowRight size={14} /></a> :
-              <small>{index >= 6 ? '신규 제안' : '서비스 후보'}</small>}
-          </article>)}
-        </div>
-      </section>
+      <CultureMethods heading={<div className="section-title home-section-heading"><h2>수치는 어떻게 계산했을까?</h2></div>} />
+      <NeighborhoodDirectory heading={<div className="section-title home-section-heading">
+        <div><h2>우리 동네 생활 관측소</h2><p>공공데이터로 지역의 생활을 살피는 서비스입니다.</p></div>
+      </div>} />
     </main>
-    <PublicFooter />
+    <PublicFooter home />
     {story && <ArticleDialog slug={story} close={() => setStory(null)} onEvidence={showEvidence} />}
     {evidence && <EvidenceDialog id={evidence} close={() => setEvidence(null)} />}
   </>
@@ -311,23 +311,14 @@ function ArticleDialog({ slug, close, onEvidence }: { slug: string; close: () =>
   </Drawer>
 }
 
-function AnalysisPane({ onEvidence, library, showDatasets }: {
-  onEvidence: (id: string) => void; library: boolean; showDatasets: boolean
+function AnalysisPane({ onEvidence, library }: {
+  onEvidence: (id: string) => void; library: boolean
 }) {
   const result = useApi<Filters>('/filters' + (library ? '?scope=library' : ''))
   const [reset, setReset] = useState(0)
   const desired = new URLSearchParams(window.location.search).get('region')
   const region = reset === 0 && result.data?.regions.some(item => item.code === desired) ? desired ?? '' : ''
   return <>
-    {showDatasets && <div className="fact-toolbar">
-      <div><strong>비교 자료</strong><p>{library
-        ? '공공도서관 시설·연도 기록 11,793건을 전국 17개 시·도와 10개년으로 집계했습니다. 각 총람 1월 1일 시설 수를 직전 12월 말 주민등록 인구와 비교합니다.'
-        : '문화시설 7유형의 공급 현황을 비교합니다. 10개년 장기 추세는 공공도서관 자료에서 확인할 수 있습니다.'}</p></div>
-      <nav className="fact-actions" aria-label="비교 자료 선택">
-        <a className={library ? 'outline' : 'primary'} href="/data-lab" aria-current={!library ? 'page' : undefined}>문화시설 7유형 · 2022~2026</a>
-        <a className={library ? 'primary' : 'outline'} href="/data-lab?scope=library" aria-current={library ? 'page' : undefined}>공공도서관 · 2017~2026</a>
-      </nav>
-    </div>}
     {result.pending && <p role="status">비교 데이터를 불러오는 중입니다.</p>}
     {result.error && <p className="message" role="alert">{result.error}</p>}
     {result.data && <Explore key={reset} settings={result.data} initialRegion={region} onEvidence={onEvidence} library={library}
@@ -345,7 +336,7 @@ function PlatformPage({ path }: { path: string }) {
     if (!newsroom) recordEvent('source_open')
     setEvidence(id)
   }
-  const analysis = <AnalysisPane onEvidence={showEvidence} library={library} showDatasets={path === '/data-lab'} />
+  const analysis = <AnalysisPane onEvidence={showEvidence} library={library} />
   return <>
     {newsroom ? <Newsroom initialFacts={ids} onEvidence={showEvidence} analysis={analysis} /> :
       <PublicPage path={path} onEvidence={showEvidence} analysis={analysis} />}
